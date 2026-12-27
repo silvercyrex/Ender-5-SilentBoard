@@ -19,6 +19,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  *
  */
+
 #include "../../../inc/MarlinConfigPre.h"
 
 #if HAS_TFT_LVGL_UI
@@ -28,7 +29,7 @@
 
 #include "../../../inc/MarlinConfig.h"
 
-#if HAS_SPI_FLASH_FONT
+#if MKS_SPI_FLASH_FONT
 
 typedef struct {
   uint16_t min;
@@ -101,5 +102,5 @@ void init_gb2312_font() {
   gb2312_puhui32.base_line = 0;
 }
 
-#endif // HAS_SPI_FLASH_FONT
+#endif // MKS_SPI_FLASH_FONT
 #endif // HAS_TFT_LVGL_UI

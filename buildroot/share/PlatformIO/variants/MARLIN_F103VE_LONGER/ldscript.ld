@@ -22,7 +22,7 @@
 *****************************************************************************
 ** @attention
 **
-** <h2><center>&copy; COPYRIGHT(c) 2019 STMicroelectronics</center></h2>
+** Copyright (c) 2019 STMicroelectronics
 **
 ** Redistribution and use in source and binary forms, with or without modification,
 ** are permitted provided that the following conditions are met:
@@ -114,7 +114,8 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
-  .preinit_array : {
+  /* (READONLY) keeps these out of the RWX LOAD segment. Requires GCC 11+ / binutils 2.38+ */
+  .preinit_array (READONLY) : {
     . = ALIGN(4);
     PROVIDE_HIDDEN (__preinit_array_start = .);
     KEEP (*(.preinit_array*))
@@ -122,7 +123,7 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
-  .init_array : {
+  .init_array (READONLY) : {
     . = ALIGN(4);
     PROVIDE_HIDDEN (__init_array_start = .);
     KEEP (*(SORT(.init_array.*)))
@@ -131,7 +132,7 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
-  .fini_array : {
+  .fini_array (READONLY) : {
     . = ALIGN(4);
     PROVIDE_HIDDEN (__fini_array_start = .);
     KEEP (*(SORT(.fini_array.*)))

@@ -69,6 +69,7 @@
 #include "draw_max_feedrate_settings.h"
 #include "draw_tmc_step_mode_settings.h"
 #include "draw_level_settings.h"
+#include "draw_z_offset_wizard.h"
 #include "draw_tramming_pos_settings.h"
 #include "draw_auto_level_offset_settings.h"
 #include "draw_filament_change.h"
@@ -82,19 +83,15 @@
 #include "../../../inc/MarlinConfigPre.h"
 
 #if ENABLED(MKS_WIFI_MODULE)
-  #include "wifiSerial.h"
-  #include "wifi_module.h"
-  #include "wifi_upload.h"
+  #include "../../../feature/mks_wifi/wifiSerial.h"
+  #include "../../../feature/mks_wifi/wifi_module.h"
+  #include "../../../feature/mks_wifi/wifi_upload.h"
   #include "draw_wifi_settings.h"
   #include "draw_wifi.h"
   #include "draw_wifi_list.h"
   #include "draw_wifi_tips.h"
   #include "draw_cloud_bind.h"
 #endif
-
-#define ESP_WIFI          0x02
-#define AP_MODEL          0x01
-#define STA_MODEL         0x02
 
 #define FILE_SYS_USB      0
 #define FILE_SYS_SD       1
@@ -112,73 +109,73 @@
 
   #define titleHeight        36   // TFT_screen.title_high
   #define INTERVAL_H          2   // TFT_screen.gap_h // 2
-  #define INTERVAL_V          2   // TFT_screen.gap_v // 2
-  #define BTN_X_PIXEL       117   // TFT_screen.btn_x_pixel
-  #define BTN_Y_PIXEL       140   // TFT_screen.btn_y_pixel
+  #define INTERVAL_W          2   // TFT_screen.gap_v // 2
+  #define BTN_SIZE_X        117   // TFT_screen.btn_x_pixel
+  #define BTN_SIZE_Y        140   // TFT_screen.btn_y_pixel
 
   #define SIMPLE_FIRST_PAGE_GRAP   30
 
   #define BUTTON_TEXT_Y_OFFSET    -20
 
-  #define TITLE_XPOS          3    // TFT_screen.title_xpos
-  #define TITLE_YPOS          5    // TFT_screen.title_ypos
+  #define TITLE_POS_X         3    // TFT_screen.title_xpos
+  #define TITLE_POS_Y         5    // TFT_screen.title_ypos
 
   #define FILE_BTN_CNT        6
 
-  #define OTHER_BTN_XPIEL   117
-  #define OTHER_BTN_YPIEL    92
+  #define OTHER_BTN_SIZE_X  117
+  #define OTHER_BTN_SIZE_Y   92
 
   #define FILE_PRE_PIC_X_OFFSET 8
   #define FILE_PRE_PIC_Y_OFFSET 0
 
   #define PREVIEW_LITTLE_PIC_SIZE  40910  // 400*100+9*101+1
-  #define PREVIEW_SIZE      202720        // (PREVIEW_LITTLE_PIC_SIZE+800*200+201*9+1)
+  #define PREVIEW_SIZE            202720  // (PREVIEW_LITTLE_PIC_SIZE+800*200+201*9+1)
 
   // machine parameter ui
-  #define PARA_UI_POS_X             10
-  #define PARA_UI_POS_Y             50
+  #define PARA_UI_POS_X              10
+  #define PARA_UI_POS_Y              50
 
   #define PARA_UI_SIZE_X            450
-  #define PARA_UI_SIZE_Y            40
+  #define PARA_UI_SIZE_Y             40
 
-  #define PARA_UI_ARROW_V          12
+  #define PARA_UI_ARROW_V            12
 
-  #define PARA_UI_BACL_POS_X        400
-  #define PARA_UI_BACL_POS_Y        270
+  #define PARA_UI_BACK_POS_X        400
+  #define PARA_UI_BACK_POS_Y        270
 
   #define PARA_UI_TURN_PAGE_POS_X   320
   #define PARA_UI_TURN_PAGE_POS_Y   270
 
   #define PARA_UI_VALUE_SIZE_X      370
   #define PARA_UI_VALUE_POS_X       400
-  #define PARA_UI_VALUE_V           5
+  #define PARA_UI_VALUE_V             5
 
   #define PARA_UI_STATE_POS_X       380
-  #define PARA_UI_STATE_V           2
+  #define PARA_UI_STATE_V             2
 
   #define PARA_UI_VALUE_SIZE_X_2    200
   #define PARA_UI_VALUE_POS_X_2     320
-  #define PARA_UI_VALUE_V_2         5
+  #define PARA_UI_VALUE_V_2           5
 
-  #define PARA_UI_VALUE_BTN_X_SIZE  70
-  #define PARA_UI_VALUE_BTN_Y_SIZE  28
+  #define PARA_UI_VALUE_BTN_X_SIZE   70
+  #define PARA_UI_VALUE_BTN_Y_SIZE   28
 
-  #define PARA_UI_BACK_BTN_X_SIZE   70
-  #define PARA_UI_BACK_BTN_Y_SIZE   40
+  #define PARA_UI_BACK_BTN_X_SIZE    70
+  #define PARA_UI_BACK_BTN_Y_SIZE    40
 
-  #define QRCODE_X                  20
-  #define QRCODE_Y                  40
+  #define QRCODE_X                   20
+  #define QRCODE_Y                   40
   #define QRCODE_WIDTH              160
 
-#else // ifdef TFT35
+#else // !TFT35
 
   #define TFT_WIDTH     320
   #define TFT_HEIGHT    240
 
-#endif // ifdef TFT35
+#endif
 
 #ifdef __cplusplus
-  extern "C" { /* C-declarations for C++ */
+  extern "C" {
 #endif
 
 extern char public_buf_m[100];
@@ -193,7 +190,7 @@ typedef struct {
   bool      from_flash_pic;
   bool      finish_power_off;
   bool      pause_reprint;
-  uint8_t   wifi_mode_sel;
+  uint8_t   wifi_mode_sel;    // Unused. Superseded by mks_wifi.mode; kept so the SPI flash layout is unchanged
   uint8_t   fileSysType;
   uint8_t   wifi_type;
   bool      cloud_enable,
@@ -204,11 +201,11 @@ typedef struct {
             filamentchange_unload_length,
             filamentchange_unload_speed;
   celsius_t filament_limit_temp;
-  float     pausePosX, pausePosY, pausePosZ;
+  xyz_pos_t pausePos;
   uint32_t  curFilesize;
 } CFG_ITMES;
 
-typedef struct {
+typedef struct UI_Config_Struct {
   uint8_t curTempType:1,
           extruderIndex:3,
           stepHeat:4,
@@ -225,11 +222,17 @@ typedef struct {
           filament_unloading_completed:1,
           filament_loading_time_flg:1,
           filament_unloading_time_flg:1;
-  uint8_t wifi_name[32];
-  uint8_t wifi_key[64];
   uint8_t cloud_hostUrl[96];
+  // Extruder Steps distances (mm)
   uint8_t extruStep;
+  static constexpr uint8_t eStepMin =  1,
+                           eStepMed =  5,
+                           eStepMax = 10;
+  // Extruder speed (mm/s)
   uint8_t extruSpeed;
+  static constexpr uint8_t eSpeedH = 20,
+                           eSpeedN = 10,
+                           eSpeedL =  1;
   uint8_t print_state;
   uint8_t stepPrintSpeed;
   uint8_t waitEndMoves;
@@ -239,17 +242,13 @@ typedef struct {
   uint16_t moveSpeed;
   uint16_t cloud_port;
   uint16_t moveSpeed_bak;
-  uint32_t totalSend;
   uint32_t filament_loading_time,
            filament_unloading_time,
            filament_loading_time_cnt,
            filament_unloading_time_cnt;
   float move_dist;
   celsius_t hotendTargetTempBak;
-  float current_x_position_bak,
-        current_y_position_bak,
-        current_z_position_bak,
-        current_e_position_bak;
+  xyze_pos_t current_position_bak;
 } UI_CFG;
 
 typedef enum {
@@ -258,11 +257,12 @@ typedef enum {
   PRINT_FILE_UI,
   PRINTING_UI,
   MOVE_MOTOR_UI,
+  Z_OFFSET_WIZARD_UI,
   OPERATE_UI,
   PAUSE_UI,
   EXTRUSION_UI,
   FAN_UI,
-  PRE_HEAT_UI,
+  PREHEAT_UI,
   CHANGE_SPEED_UI,
   TEMP_UI,
   SET_UI,
@@ -284,9 +284,7 @@ typedef enum {
   LEVELING_UI,
   MESHLEVELING_UI,
   BIND_UI,
-  #if HAS_BED_PROBE
-    NOZZLE_PROBE_OFFSET_UI,
-  #endif
+  OPTITEM(HAS_BED_PROBE, NOZZLE_PROBE_OFFSET_UI)
   TOOL_UI,
   HARDWARE_TEST_UI,
   WIFI_LIST_UI,
@@ -296,15 +294,14 @@ typedef enum {
   MACHINE_SETTINGS_UI,
   TEMPERATURE_SETTINGS_UI,
   MOTOR_SETTINGS_UI,
-  MACHINETYPE_UI,
+  MACHINE_TYPE_UI,
   STROKE_UI,
   HOME_DIR_UI,
   ENDSTOP_TYPE_UI,
   FILAMENT_SETTINGS_UI,
-  LEVELING_SETTIGNS_UI,
   LEVELING_PARA_UI,
   DELTA_LEVELING_PARA_UI,
-  MANUAL_LEVELING_POSIGION_UI,
+  MANUAL_LEVELING_POSITION_UI,
   MAXFEEDRATE_UI,
   STEPS_UI,
   ACCELERATION_UI,
@@ -317,7 +314,7 @@ typedef enum {
   DOUBLE_Z_UI,
   ENABLE_INVERT_UI,
   NUMBER_KEY_UI,
-  BABY_STEP_UI,
+  BABYSTEP_UI,
   ERROR_MESSAGE_UI,
   PAUSE_POS_UI,
   TMC_CURRENT_UI,
@@ -328,7 +325,7 @@ typedef enum {
   ENCODER_SETTINGS_UI,
   TOUCH_CALIBRATION_UI,
   GCODE_UI,
-  MEDIA_SELECT_UI,
+  MEDIA_SELECT_UI
 } DISP_STATE;
 
 typedef struct {
@@ -393,11 +390,11 @@ typedef enum {
   level_pos_y4,
   level_pos_x5,
   level_pos_y5,
+
   #if HAS_BED_PROBE
-    x_offset,
-    y_offset,
-    z_offset,
+    x_offset, y_offset, z_offset,
   #endif
+
   load_length,
   load_speed,
   unload_length,
@@ -450,17 +447,17 @@ void tft_style_init();
 extern char *creat_title_text();
 void preview_gcode_prehandle(char *path);
 void update_spi_flash();
-void update_gcode_command(int addr,uint8_t *s);
-void get_gcode_command(int addr,uint8_t *d);
+void update_gcode_command(int addr, uint8_t *s);
+void get_gcode_command(int addr, uint8_t *d);
 void lv_serial_capt_hook(void *, uint8_t);
 void lv_eom_hook(void *);
-#if HAS_GCODE_PREVIEW
+#if MKS_GCODE_PREVIEW
   void disp_pre_gcode(int xpos_pixel, int ypos_pixel);
 #endif
 void GUI_RefreshPage();
 void clear_cur_ui();
 void draw_return_ui();
-void sd_detection();
+void goto_previous_ui();
 void gCfg_to_spiFlah();
 void print_time_count();
 
