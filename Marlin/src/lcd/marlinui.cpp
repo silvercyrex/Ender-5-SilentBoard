@@ -42,6 +42,7 @@
 
 // All displays share the MarlinUI class
 #include "marlinui.h"
+#include "tft_link/tft_link.h"
 
 #if ENABLED(NOVIN3DP_GALAXY_UI)
   extern bool gx_full_redraw;
@@ -1006,6 +1007,8 @@ void MarlinUI::init() {
   }
 
   void MarlinUI::update() {
+
+    tft_link_update();
 
     static uint16_t max_display_update_time = 0;
     const millis_t ms = millis();

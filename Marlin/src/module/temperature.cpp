@@ -1958,8 +1958,8 @@ void Temperature::mintemp_error(const heater_id_t heater_id OPTARG(ERR_INCLUDE_T
                                      ? static_cast<int>(get_pid_output_hotend(e)) >> 1 : 0;
 
       #if WATCH_HOTENDS
-        // Make sure temperature is increasing
-        if (watch_hotend[e].elapsed(ms)) {          // Enabled and time to check?
+        // Make sure temperature is increasing, unless the heater was turned off by its idle timeout
+        if (!TERN0(HEATER_IDLE_HANDLER, heater_idle[e].timed_out) && watch_hotend[e].elapsed(ms)) { // Enabled and time to check?
           auto temp = degHotend(e);
           if (watch_hotend[e].check(temp))          // Increased enough?
             start_watching_hotend(e);               // If temp reached, turn off elapsed check

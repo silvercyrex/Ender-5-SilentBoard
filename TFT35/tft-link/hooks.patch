@@ -1,0 +1,395 @@
+diff --git a/TFT/src/User/API/UI/ST7920_Emulator.c b/TFT/src/User/API/UI/ST7920_Emulator.c
+index d728fe6..affa297 100644
+--- a/TFT/src/User/API/UI/ST7920_Emulator.c
++++ b/TFT/src/User/API/UI/ST7920_Emulator.c
+@@ -67,6 +67,194 @@ static inline void ST7920_DrawPixel(int16_t x, int16_t y, bool isForeGround)
+   }
+ }
+ 
++#ifdef ST7920_SMOOTH
++
++// The emulated screen is split in 16x16 tiles of 8x4 pixels, each one drawn as 30x15 display pixels.
++// Received data only update smoothFrame[] and mark the changed tiles. The tiles are drawn later by
++// ST7920_SmoothRefresh(), with rounded diagonals (Scale2x applied twice) and anti-aliased edges.
++#define SMOOTH_TILE_W 30
++#define SMOOTH_TILE_H 15
++#define SMOOTH_LEVELS 32  // number of blending steps between background and font color
++
++static uint8_t  smoothFrame[ST7920_GYROWS][ST7920_GXROWS / 8];  // what is (or is about to be) on the display
++static uint16_t smoothDirty[ST7920_GYROWS / 4];                 // changed tiles, one bit per tile
++static uint16_t smoothColor[SMOOTH_LEVELS + 1];                 // background to font color
++static uint8_t  smoothNext = 0;                                 // next tile to check
++
++static void ST7920_SmoothInit(void)
++{
++  const uint16_t fg = infoSettings.marlin_font_color;
++  const uint16_t bg = infoSettings.marlin_bg_color;
++
++  // the display was just cleared with the background color
++  memset(smoothFrame, 0, sizeof(smoothFrame));
++  memset(smoothDirty, 0, sizeof(smoothDirty));
++  smoothNext = 0;
++
++  for (uint8_t i = 0; i <= SMOOTH_LEVELS; i++)
++  {
++    const uint8_t j = SMOOTH_LEVELS - i;
++    const uint16_t r = (((fg >> 11) & 0x1F) * i + ((bg >> 11) & 0x1F) * j + SMOOTH_LEVELS / 2) / SMOOTH_LEVELS;
++    const uint16_t g = (((fg >> 5) & 0x3F) * i + ((bg >> 5) & 0x3F) * j + SMOOTH_LEVELS / 2) / SMOOTH_LEVELS;
++    const uint16_t b = ((fg & 0x1F) * i + (bg & 0x1F) * j + SMOOTH_LEVELS / 2) / SMOOTH_LEVELS;
++
++    smoothColor[i] = (r << 11) | (g << 5) | b;
++  }
++}
++
++// Store a byte and mark all the tiles it affects (a pixel affects its neighbors up to 2 pixels away)
++static void ST7920_SmoothSetByte(uint8_t xByte, uint8_t yPixel, uint8_t data)
++{
++  const uint8_t changed = smoothFrame[yPixel][xByte] ^ data;
++
++  if (changed == 0)
++    return;
++
++  smoothFrame[yPixel][xByte] = data;
++
++  uint16_t columns = 1 << xByte;
++
++  if ((changed & 0xC0) && xByte > 0)
++    columns |= 1 << (xByte - 1);
++
++  if ((changed & 0x03) && xByte < ST7920_GXROWS / 8 - 1)
++    columns |= 1 << (xByte + 1);
++
++  smoothDirty[(yPixel < 2 ? 0 : yPixel - 2) / 4] |= columns;
++  smoothDirty[(yPixel > ST7920_GYROWS - 3 ? ST7920_GYROWS - 1 : yPixel + 2) / 4] |= columns;
++}
++
++// Get 12 pixels of a row: 2 on the left of the tile, 8 of the tile, 2 on the right (bit 11 is the leftmost).
++// Outside of the screen, there is only background
++static uint32_t ST7920_SmoothGetRow(uint8_t xByte, int16_t y)
++{
++  if (y < 0 || y >= ST7920_GYROWS)
++    return 0;
++
++  const uint8_t * row = smoothFrame[y];
++  const uint8_t left = xByte > 0 ? row[xByte - 1] & 0x03 : 0;
++  const uint8_t right = xByte < ST7920_GXROWS / 8 - 1 ? row[xByte + 1] >> 6 : 0;
++
++  return ((uint32_t)left << 10) | ((uint32_t)row[xByte] << 2) | right;
++}
++
++// Insert a 0 on the left of each one of the lower 16 bits
++static inline uint32_t ST7920_SmoothSpread(uint32_t v)
++{
++  v &= 0xFFFF;
++  v = (v | (v << 8)) & 0x00FF00FF;
++  v = (v | (v << 4)) & 0x0F0F0F0F;
++  v = (v | (v << 2)) & 0x33333333;
++  v = (v | (v << 1)) & 0x55555555;
++
++  return v;
++}
++
++// Scale2x on a row of 1 bit pixels: "row" becomes the two rows out[0] and out[1] having twice the pixels.
++// Only the lower 16 pixels of (row >> shift) are converted
++static void ST7920_SmoothScale2x(uint32_t up, uint32_t row, uint32_t down, uint8_t shift, uint32_t * out)
++{
++  const uint32_t left = row >> 1;
++  const uint32_t right = row << 1;
++  const uint32_t diagonal = (left ^ right) & (up ^ down);  // no change unless both the opposite sides are different
++  const uint32_t upLeft = diagonal & ~(up ^ left);         // up == left, so also down == right
++  const uint32_t upRight = diagonal & ~(up ^ right);       // up == right, so also down == left
++
++  // Don't fill the inner corner between two straight lines, or small shapes (e.g. arrows) become blobs
++  const uint32_t upBoth = (up >> 1) & (up << 1) & ~row;
++  const uint32_t downBoth = (down >> 1) & (down << 1) & ~row;
++  const uint32_t setUL = upLeft & ~(upBoth & (down >> 1));
++  const uint32_t setUR = upRight & ~(upBoth & (down << 1));
++  const uint32_t setDL = upRight & ~(downBoth & (up >> 1));
++  const uint32_t setDR = upLeft & ~(downBoth & (up << 1));
++
++  const uint32_t ul = (row & ~setUL) | (up & setUL);
++  const uint32_t ur = (row & ~setUR) | (up & setUR);
++  const uint32_t dl = (row & ~setDL) | (down & setDL);
++  const uint32_t dr = (row & ~setDR) | (down & setDR);
++
++  out[0] = (ST7920_SmoothSpread(ul >> shift) << 1) | ST7920_SmoothSpread(ur >> shift);
++  out[1] = (ST7920_SmoothSpread(dl >> shift) << 1) | ST7920_SmoothSpread(dr >> shift);
++}
++
++static void ST7920_SmoothDrawTile(uint8_t tx, uint8_t ty)
++{
++  uint32_t src[8];   // 12x8 pixels, the tile starts at 2,2
++  uint32_t x2[12];   // 24x12 pixels, the tile starts at 4,2
++  uint32_t x4[17];   // 32x16 pixels, the tile only (plus a dummy row)
++
++  for (uint8_t i = 0; i < 8; i++)
++    src[i] = ST7920_SmoothGetRow(tx, ty * 4 + i - 2);
++
++  for (uint8_t i = 0; i < 6; i++)
++    ST7920_SmoothScale2x(src[i], src[i + 1], src[i + 2], 0, &x2[i * 2]);
++
++  for (uint8_t i = 0; i < 8; i++)
++    ST7920_SmoothScale2x(x2[i + 1], x2[i + 2], x2[i + 3], 4, &x4[i * 2]);
++
++  x4[16] = 0;
++
++  const uint16_t sx = tx * SMOOTH_TILE_W;
++  const uint16_t sy = (LCD_HEIGHT - SMOOTH_TILE_H * (ST7920_GYROWS / 4)) / 2 + ty * SMOOTH_TILE_H;
++
++  LCD_SetWindow(sx, sy, sx + SMOOTH_TILE_W - 1, sy + SMOOTH_TILE_H - 1);
++
++  // From 16x16 to 15x15 pixels: each display pixel covers part of 2x2 pixels, so its color is their weighted average
++  for (uint8_t y = 0; y < SMOOTH_TILE_H; y++)
++  {
++    for (uint8_t half = 0; half < 2; half++)  // left and right 4x4 emulated pixels
++    {
++      uint32_t row0 = half ? x4[y] << 16 : x4[y];
++      uint32_t row1 = half ? x4[y + 1] << 16 : x4[y + 1];
++
++      for (uint8_t x = 0; x < SMOOTH_TILE_H; x++)
++      {
++        uint16_t c0 = 0;  // coverage of the pixel, up to 16 on each row
++        uint16_t c1 = 0;
++
++        if (row0 & 0x80000000) c0 = 15 - x;
++        if (row0 & 0x40000000) c0 += x + 1;
++        if (row1 & 0x80000000) c1 = 15 - x;
++        if (row1 & 0x40000000) c1 += x + 1;
++
++        const uint16_t color = smoothColor[(c0 * (15 - y) + c1 * (y + 1) + 4) / 8];
++
++        LCD_WR_16BITS_DATA(color);
++
++        row0 <<= 1;
++        row1 <<= 1;
++      }
++    }
++  }
++}
++
++bool ST7920_SmoothRefresh(void)
++{
++  for (uint16_t i = 0; i < 256; i++)
++  {
++    const uint8_t tile = smoothNext++;  // from 0 to 255, then back to 0
++    const uint8_t tx = tile & 0x0F;
++    const uint8_t ty = tile >> 4;
++
++    if (smoothDirty[ty] & (1 << tx))
++    {
++      smoothDirty[ty] &= ~(1 << tx);
++      ST7920_SmoothDrawTile(tx, ty);
++
++      return true;
++    }
++  }
++
++  return false;
++}
++
++void ST7920_SmoothRedraw(void)
++{
++  memset(smoothDirty, 0xFF, sizeof(smoothDirty));
++}
++
++#endif  // ST7920_SMOOTH
++
+ static void ST7920_ClearRAM(void)
+ {
+   // Clear CGRAM buffer
+@@ -87,6 +275,10 @@ void ST7920_Init(ST7920 * pStruct)
+   ST7920_ClearRAM();
+   // Init 8x16Font
+   W25Qxx_ReadBuffer((uint8_t *) pSt7920->_8x16Font, _8X16_FONT_ADDR, sizeof(pSt7920->_8x16Font));
++
++  #ifdef ST7920_SMOOTH
++    ST7920_SmoothInit();
++  #endif
+ }
+ 
+ // When I/D = "1", cursor moves right, address counter (AC) is increased by 1
+@@ -110,6 +302,9 @@ static void ST7920_CursorIncrease(void)
+ // The byte comes from the XOR of DDRAM(CGRAM or HCGROM) and GDRAM
+ static void ST7920_DrawByte(uint8_t xByte, uint8_t yPixel)
+ {
++  if (xByte >= ST7920_GXROWS / 8 || yPixel >= ST7920_GYROWS)  // wrong address, due to noise on the cable
++    return;
++
+   uint8_t yByte = yPixel / 16;
+   uint8_t yOffset = yPixel & 0x0F;
+   uint8_t xStartByte = xByte & 0xFE;  // CGRAM fonts can only be displayed in the start position of each address
+@@ -117,7 +312,7 @@ static void ST7920_DrawByte(uint8_t xByte, uint8_t yPixel)
+ 
+   if (pSt7920->DDRAM[yByte][xStartByte] == 0)  // 0x00 means this is a CGRAM data(0x0000, 0x0002, 0x0004, 0x0006)
+   {
+-    uint8_t np = pSt7920->DDRAM[yByte][xStartByte + 1] & 0xF6;  // bit0 and bit3 are don’t care
++    uint8_t np = pSt7920->DDRAM[yByte][xStartByte + 1] & 0x06;  // only bit1 and bit2 select the font (4 available)
+ 
+     if (xByte == xStartByte)  // CGRAM high 8bits
+     {
+@@ -133,11 +328,20 @@ static void ST7920_DrawByte(uint8_t xByte, uint8_t yPixel)
+     // HCGROM fonts
+     uint8_t p = pSt7920->DDRAM[yByte][xByte];
+ 
+-    drawByte = pSt7920->_8x16Font[p - ' '][yOffset];
++    if (p >= ' ' && p <= '~')
++      drawByte = pSt7920->_8x16Font[p - ' '][yOffset];
+   }
+ 
+   drawByte ^= pSt7920->GDRAM[yPixel][xByte];  // XOR GDRAM
+ 
++  #ifdef ST7920_SMOOTH
++    if (infoSettings.marlin_fullscreen)
++    {
++      ST7920_SmoothSetByte(xByte, yPixel, drawByte);  // drawn later by ST7920_SmoothRefresh()
++      return;
++    }
++  #endif
++
+   for (uint8_t i = 0; i < 8; i++)
+   {
+     ST7920_DrawPixel(xByte * 8 + i, yPixel, drawByte & (1 << 7));
+@@ -151,6 +355,9 @@ static inline void ST7920_DrawGDRAM(uint8_t data)
+   if (pSt7920->reg.fs.g != 1)  // Graphic display off
+     return;
+ 
++  if (pSt7920->position.yPixel >= ST7920_GYROWS)  // wrong address, due to noise on the cable
++    return;
++
+   pSt7920->GDRAM[pSt7920->position.yPixel][pSt7920->position.xByte] = data;
+ 
+   ST7920_DrawByte(pSt7920->position.xByte, pSt7920->position.yPixel);
+diff --git a/TFT/src/User/API/UI/ST7920_Emulator.h b/TFT/src/User/API/UI/ST7920_Emulator.h
+index ec9f6ba..443d0ea 100644
+--- a/TFT/src/User/API/UI/ST7920_Emulator.h
++++ b/TFT/src/User/API/UI/ST7920_Emulator.h
+@@ -5,7 +5,9 @@
+ extern "C" {
+ #endif
+ 
++#include <stdbool.h>
+ #include <stdint.h>
++#include "variants.h"  // for LCD_WIDTH, LCD_HEIGHT
+ 
+ // ST7920_FULLSCREEN
+ #define ST7920_GXROWS_FULLSCREEN  128.0f
+@@ -15,6 +17,12 @@ extern "C" {
+ #define ST7920_GXSTART_FULLSCREEN ((LCD_WIDTH - ST7920_GXDOT_FULLSCREEN * ST7920_GXROWS_FULLSCREEN) / 2)
+ #define ST7920_GYSTART_FULLSCREEN ((LCD_HEIGHT - ST7920_GYDOT_FULLSCREEN * ST7920_GYROWS_FULLSCREEN) / 2)
+ 
++// Smooth full screen rendering, for 480x320 displays only.
++// At this size the scale is exactly 3.75, so every 4x4 emulated pixels cover exactly 15x15 display pixels
++#if (LCD_WIDTH == 480) && (LCD_HEIGHT == 320)
++  #define ST7920_SMOOTH
++#endif
++
+ typedef enum
+ {
+   ST7920_IDLE = 0,
+@@ -247,6 +255,14 @@ typedef struct
+ void ST7920_Init(ST7920 * pStruct);
+ void ST7920_ParseRecv(uint8_t val);
+ 
++#ifdef ST7920_SMOOTH
++  // Draw the next changed tile. Return false if the display is already up to date
++  bool ST7920_SmoothRefresh(void);
++
++  // Draw all the tiles again
++  void ST7920_SmoothRedraw(void);
++#endif
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/TFT/src/User/Menu/MarlinMode.c b/TFT/src/User/Menu/MarlinMode.c
+index b0abbd8..2e6cfe4 100644
+--- a/TFT/src/User/Menu/MarlinMode.c
++++ b/TFT/src/User/Menu/MarlinMode.c
+@@ -2,6 +2,7 @@
+ #include "includes.h"
+ #include "spi_slave.h"
+ #include "HD44780.h"
++#include "TFT_Link/TFT_Link.h"
+ 
+ #ifdef HAS_EMULATOR
+ 
+@@ -10,6 +11,29 @@ typedef void (* CB_DEINIT)(void);
+ typedef bool (* CB_DATA)(uint8_t *);
+ typedef void (* CB_PARSE)(uint8_t);
+ 
++static void marlinModeDrawTitle(void)
++{
++  if (infoSettings.marlin_show_title == 1)
++  {
++    STRINGS_STORE tempST;
++
++    W25Qxx_ReadBuffer((uint8_t *) &tempST, STRINGS_STORE_ADDR, sizeof(STRINGS_STORE));
++
++    GUI_DispStringInRect(0, 0, LCD_WIDTH, ST7920_GYSTART_FULLSCREEN, (uint8_t *) tempST.marlin_title);
++  }
++}
++
++#ifdef TFT_LINK
++
++void marlinModeDrawBorders(void)
++{
++  GUI_FillRectColor(0, 0, LCD_WIDTH, ST7920_GYSTART_FULLSCREEN, infoSettings.marlin_bg_color);
++  GUI_FillRectColor(0, LCD_HEIGHT - ST7920_GYSTART_FULLSCREEN, LCD_WIDTH, LCD_HEIGHT, infoSettings.marlin_bg_color);
++  marlinModeDrawTitle();
++}
++
++#endif
++
+ void menuMarlinMode(void)
+ {
+   CB_INIT   marlinInit = NULL;
+@@ -21,14 +45,7 @@ void menuMarlinMode(void)
+   GUI_SetColor(infoSettings.marlin_font_color);
+   GUI_SetBkColor(infoSettings.marlin_bg_color);
+ 
+-  if (infoSettings.marlin_show_title == 1)
+-  {
+-    STRINGS_STORE tempST;
+-
+-    W25Qxx_ReadBuffer((uint8_t *) &tempST, STRINGS_STORE_ADDR, sizeof(STRINGS_STORE));
+-
+-    GUI_DispStringInRect(0, 0, LCD_WIDTH, ST7920_GYSTART_FULLSCREEN, (uint8_t *) tempST.marlin_title);
+-  }
++  marlinModeDrawTitle();
+ 
+   #ifdef ST7920_EMULATOR
+     ST7920 st7920;
+@@ -41,6 +58,10 @@ void menuMarlinMode(void)
+       marlinParse = ST7920_ParseRecv;
+ 
+       ST7920_Init(&st7920);
++
++      #ifdef TFT_LINK
++        TFTLink_Init();
++      #endif
+     }
+   #endif
+ 
+@@ -63,9 +84,22 @@ void menuMarlinMode(void)
+   {
+     while (marlinGetData(&data))
+     {
++      #ifdef TFT_LINK
++        if (infoSettings.marlin_type == LCD12864 && TFTLink_ParseRecv(data))
++          continue;
++      #endif
++
+       marlinParse(data);
+     }
+ 
++    #ifdef ST7920_SMOOTH
++      if (infoSettings.marlin_type == LCD12864 && !TFTLink_Refresh())
++      {
++        // only a few tiles at a time, so the received data never have to wait for long
++        for (uint8_t i = 0; i < 8 && ST7920_SmoothRefresh(); i++);
++      }
++    #endif
++
+     #if LCD_ENCODER_SUPPORT
+       if (Touch_Enc_ReadBtn(LCD_ENC_BUTTON_INTERVAL))
+         LCD_Enc_SendPulse(1);

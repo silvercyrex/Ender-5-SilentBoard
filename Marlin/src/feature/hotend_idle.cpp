@@ -30,6 +30,7 @@
 #if ENABLED(HOTEND_IDLE_TIMEOUT)
 
 #include "hotend_idle.h"
+#include "pause.h" // for paused_for_filament_change
 #include "../gcode/gcode.h"
 
 #include "../module/temperature.h"
@@ -43,11 +44,15 @@ millis_t HotendIdleProtection::next_protect_ms = 0;
 hotend_idle_settings_t HotendIdleProtection::cfg; // Initialized by settings.load
 
 void HotendIdleProtection::check_hotends(const millis_t &ms) {
-  const bool busy = (TERN0(HAS_RESUME_CONTINUE, marlin.wait_for_user) || planner.has_blocks_queued());
+  // Waiting for a heater, for the user, or at any prompt of a paused print is not "idle"
+  const bool busy = (TERN0(HAS_RESUME_CONTINUE, marlin.wait_for_user) || planner.has_blocks_queued()
+                     || marlin.is_heating() || paused_for_filament_change);
   bool do_prot = false;
   if (!busy && cfg.timeout != 0) {
     HOTEND_LOOP() {
-      if (thermalManager.degHotend(e) >= cfg.trigger) {
+      // A nozzle turned off by its own timeout is cooler, but the bed may still be on
+      const bool nozzle_off = TERN0(HEATER_IDLE_HANDLER, thermalManager.heater_idle[e].timed_out && thermalManager.degTargetHotend(e) > 0);
+      if (nozzle_off || thermalManager.degHotend(e) >= cfg.trigger) {
         do_prot = true; break;
       }
     }

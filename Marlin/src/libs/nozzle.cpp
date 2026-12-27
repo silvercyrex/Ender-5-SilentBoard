@@ -290,14 +290,16 @@ Nozzle nozzle;
         #define NOZZLE_PARK_MOVE 0
       #endif
       constexpr feedRate_t fr_xy = NOZZLE_PARK_XY_FEEDRATE;
+      xyz_pos_t park_xy = park;       // M125 / M600 can give any position, so
+      motion.apply_limits(park_xy);   // keep it within the travel limits
       switch (NOZZLE_PARK_MOVE) {
-        case 0: motion.blocking_move_xy(park, fr_xy); break;
-        case 1: motion.blocking_move_x(park.x, fr_xy); break;
-        case 2: motion.blocking_move_y(park.y, fr_xy); break;
-        case 3: motion.blocking_move_x(park.x, fr_xy);
-                motion.blocking_move_y(park.y, fr_xy); break;
-        case 4: motion.blocking_move_y(park.y, fr_xy);
-                motion.blocking_move_x(park.x, fr_xy); break;
+        case 0: motion.blocking_move_xy(park_xy, fr_xy); break;
+        case 1: motion.blocking_move_x(park_xy.x, fr_xy); break;
+        case 2: motion.blocking_move_y(park_xy.y, fr_xy); break;
+        case 3: motion.blocking_move_x(park_xy.x, fr_xy);
+                motion.blocking_move_y(park_xy.y, fr_xy); break;
+        case 4: motion.blocking_move_y(park_xy.y, fr_xy);
+                motion.blocking_move_x(park_xy.x, fr_xy); break;
       }
     }
 

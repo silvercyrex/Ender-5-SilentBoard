@@ -190,7 +190,7 @@ void _lcd_ubl_edit_mesh() {
    */
   void _lcd_ubl_validate_custom_mesh() {
     queue.inject(MString<20>{}.setf_P(PSTR("G28\nG26CPH%" PRIi16 TERN_(HAS_HEATED_BED, "B%" PRIi16))
-      , custom_hotend_temp
+      , int16_t(custom_hotend_temp < EXTRUDE_MINTEMP ? PREHEAT_1_TEMP_HOTEND : custom_hotend_temp) // G26 rejects temperatures too low to extrude
       OPTARG(HAS_HEATED_BED, custom_bed_temp)
     ));
   }
@@ -616,7 +616,7 @@ void _menu_ubl_tools() {
     #endif
 
     #if HAS_MESH_STORAGE
-      EDIT_ITEM(int3, MSG_UBL_STORAGE_SLOT, &ubl_storage_slot, 0, total_slots);
+      EDIT_ITEM(int3, MSG_UBL_STORAGE_SLOT, &ubl_storage_slot, 0, total_slots - 1);
     #endif
 
     ACTION_ITEM(MSG_UBL_MESH_WIZARD, _lcd_ubl_mesh_wizard);
@@ -671,7 +671,9 @@ void _lcd_ubl_level_bed() {
   #endif
   SUBMENU(MSG_UBL_OUTPUT_MAP, _lcd_ubl_output_map);
   SUBMENU(MSG_UBL_TOOLS, _menu_ubl_tools);
-  GCODES_ITEM(MSG_UBL_INFO_UBL, F("G29W"));
+  #if ENABLED(UBL_DEVEL_DEBUGGING)
+    GCODES_ITEM(MSG_UBL_INFO_UBL, F("G29W")); // G29 W only exists with UBL_DEVEL_DEBUGGING
+  #endif
   END_MENU();
 }
 

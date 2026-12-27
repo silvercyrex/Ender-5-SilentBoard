@@ -182,6 +182,21 @@ static bool ensure_safe_temperature(const bool wait=true, const PauseMode mode=P
   return true;
 }
 
+// Let the nozzle turn off if nobody answers a prompt, keeping its target temperature
+static void start_nozzle_timeout() {
+  HOTEND_LOOP() thermalManager.heater_idle[e].start(SEC_TO_MS(PAUSE_PARK_NOZZLE_TIMEOUT));
+}
+
+// The prompt was answered. Reheat the nozzle if it turned off.
+static void end_nozzle_timeout() {
+  bool nozzle_timed_out = false;
+  HOTEND_LOOP() {
+    nozzle_timed_out |= thermalManager.heater_idle[e].timed_out;
+    thermalManager.reset_hotend_idle_timer(e);
+  }
+  if (nozzle_timed_out) ensure_safe_temperature(false);
+}
+
 /**
  * Load filament into the hotend
  *
@@ -221,12 +236,14 @@ bool load_filament(const float slow_load_length/*=0*/, const float fast_load_len
       hostui.prompt_do(PROMPT_USER_CONTINUE, F("Load Filament T"), tool, FPSTR(CONTINUE_STR));
     #endif
 
+    start_nozzle_timeout();
     while (marlin.wait_for_user) {
       impatient_beep(max_beep_count);
       if (TERN0(FILAMENT_CHANGE_RESUME_ON_INSERT, !active_filament_is_out()))
         marlin.user_resume();
       marlin.idle_no_sleep();
     }
+    end_nozzle_timeout();
   }
 
   if (show_lcd) ui.pause_show_message(PAUSE_MESSAGE_LOAD, mode);
@@ -309,6 +326,7 @@ bool load_filament(const float slow_load_length/*=0*/, const float fast_load_len
           #if HAS_FILAMENT_SENSOR
             bool ran_out = runout.filament_ran_out;
           #endif
+          start_nozzle_timeout();
           while (pause_menu_response == PAUSE_RESPONSE_WAIT_FOR) {
             marlin.idle_no_sleep();
             #if HAS_FILAMENT_SENSOR
@@ -321,11 +339,12 @@ bool load_filament(const float slow_load_length/*=0*/, const float fast_load_len
               }
             #endif
           }
+          end_nozzle_timeout(); // Reheat before purging more or resuming
         }
       #endif
 
       // Keep looping if "Purge More" was selected
-      purge_more = TERN0(M600_PURGE_MORE_RESUMABLE, pause_menu_response == PAUSE_RESPONSE_EXTRUDE_MORE);
+      purge_more = TERN0(M600_PURGE_MORE_RESUMABLE, show_lcd && pause_menu_response == PAUSE_RESPONSE_EXTRUDE_MORE);
     } while (purge_more);
 
   #endif

@@ -39,6 +39,9 @@
  */
 void GcodeSuite::M486() {
 
+  // Slicers send 'M486 A<name>' to name an object. Ignore it, or a 'C' in the name would cancel the object.
+  if (parser.seen_test('A')) return;
+
   if (parser.seen('T')) {
     cancelable.reset();
     cancelable.state.object_count = parser.intval('T', 1);

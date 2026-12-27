@@ -522,8 +522,8 @@ bool unified_bed_leveling::G29_handle_phase_ops() {
             #if IS_KINEMATIC
               X_HOME_POS, Y_HOME_POS
             #else
-              probe.offset_xy.x > 0 ? X_BED_SIZE : 0,
-              probe.offset_xy.y < 0 ? Y_BED_SIZE : 0
+              probe.offset_xy.x > 0 ? X_MAX_POS : X_MIN_POS,
+              probe.offset_xy.y < 0 ? Y_MAX_POS : Y_MIN_POS
             #endif
           );
         }
@@ -1291,8 +1291,8 @@ bool unified_bed_leveling::G29_parse_parameters() {
 
   // If X or Y are not valid, use center of the bed values
   // (for UBL_HILBERT_CURVE default to lower-left corner instead)
-  if (!COORDINATE_OKAY(sx, X_MIN_BED, X_MAX_BED)) sx = TERN(UBL_HILBERT_CURVE, 0, DIFF_TERN(HAS_BED_PROBE, X_CENTER, probe.offset.x));
-  if (!COORDINATE_OKAY(sy, Y_MIN_BED, Y_MAX_BED)) sy = TERN(UBL_HILBERT_CURVE, 0, DIFF_TERN(HAS_BED_PROBE, Y_CENTER, probe.offset.y));
+  if (!COORDINATE_OKAY(sx, X_MIN_BED, X_MAX_BED)) sx = TERN(UBL_HILBERT_CURVE, X_MIN_POS, DIFF_TERN(HAS_BED_PROBE, X_CENTER, probe.offset.x));
+  if (!COORDINATE_OKAY(sy, Y_MIN_BED, Y_MAX_BED)) sy = TERN(UBL_HILBERT_CURVE, Y_MIN_POS, DIFF_TERN(HAS_BED_PROBE, Y_CENTER, probe.offset.y));
 
   if (err_flag) return UBL_ERR;
 
