@@ -1,0 +1,81 @@
+# What is different on the SKR V1.3, compared with Marlin/Configuration.h and Configuration_adv.h.
+# Everything not listed here (bed size, limits, probe offset, steps, speeds...) comes from those files.
+#   set NAME VALUE    turn the option on with this value
+#   on  NAME          turn the option on
+#   off NAME          turn the option off
+# apply.py stops if an option no longer exists, for example after a Marlin update.
+
+[Configuration.h]
+# Board and ports: port 0 is the "TFT" connector, -1 is USB (Raspberry Pi)
+set MOTHERBOARD BOARD_BTT_SKR_V1_3
+set SERIAL_PORT 0
+set SERIAL_PORT_2 -1
+# BTT TMC2209 V1.2, controlled by the firmware (UART)
+set X_DRIVER_TYPE TMC2209
+set Y_DRIVER_TYPE TMC2209
+set Z_DRIVER_TYPE TMC2209
+set E0_DRIVER_TYPE TMC2209
+# First guess. FIRST-START.md tells how to test them before the first homing.
+set INVERT_X_DIR true
+set INVERT_Y_DIR true
+set INVERT_Z_DIR true
+set INVERT_E0_DIR true
+# Highest nozzle temperature that can be set is 15 lower: 240, for the PTFE-lined hotend
+set HEATER_0_MAXTEMP 255
+# Save print statistics only after a print. PRINTCOUNTER_SYNC (see apply.py) waits for the last move first
+set PRINTCOUNTER_SAVE_INTERVAL 0
+# The touch screen has its own menus, so the ribbon cable display and its menus are off
+off CR10_STOCKDISPLAY
+off TFT_LINK
+off MESH_EDIT_GFX_OVERLAY
+off LCD_BED_TRAMMING
+off INDIVIDUAL_AXIS_HOMING_MENU
+off SPEAKER
+off PID_EDIT_MENU
+off PID_AUTOTUNE_MENU
+off SOFT_ENDSTOPS_MENU_ITEM
+off ENCODER_NOISE_FILTER
+# Only the Creality board needs this
+off FAN_SOFT_PWM
+
+[Configuration_adv.h]
+# After 10 minutes without filament movement the nozzle goes off and the bed drops to 60, so a paused
+# print stays stuck. marlin.patch turns the bed off after 2 more hours.
+set HOTEND_IDLE_MIN_TRIGGER 100
+set HOTEND_IDLE_BED_TARGET 60
+# A fan for the motor drivers on the HE1 connector
+on  USE_CONTROLLER_FAN
+set CONTROLLER_FAN_PIN P2_04
+on  CONTROLLER_FAN_IGNORE_Z
+# Quiet mode on the extruder driver can lose steps with Linear Advance
+off STEALTHCHOP_E
+# M122 checks the drivers
+on  TMC_DEBUG
+# The Pi and the screen both send commands
+set RX_BUFFER_SIZE 1024
+set TX_BUFFER_SIZE 256
+set BUFSIZE 16
+# What the touch screen needs
+on  AUTO_REPORT_POSITION
+on  M115_GEOMETRY_REPORT
+on  M114_DETAIL
+on  REPORT_FAN_CHANGE
+on  M73_REPORT
+set SERIAL_FLOAT_PRECISION 4
+# The SKR's own card slot, never offered to the Pi as a USB drive
+set SDCARD_CONNECTION ONBOARD
+on  NO_SD_HOST_DRIVE
+# Menus and displays that only exist on the ribbon cable display
+off SD_REPRINT_LAST_SELECTED_FILE
+off HOST_START_MENU_ITEM
+off DOUBLECLICK_FOR_Z_BABYSTEPPING
+off BABYSTEP_GFX_OVERLAY
+off BABYSTEP_DISPLAY_TOTAL
+off PROBE_OFFSET_WIZARD
+off X_AXIS_TWIST_COMPENSATION
+off SHAPING_MENU
+off LCD_INFO_MENU
+off PROBE_DEPLOY_STOW_MENU
+off SOUND_MENU_ITEM
+off STATUS_MESSAGE_SCROLLING
+off REINIT_NOISY_LCD
