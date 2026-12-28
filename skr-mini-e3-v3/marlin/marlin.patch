@@ -73,7 +73,7 @@ index f780327..33b24d7 100644
    #if HAS_HEATED_BED
      if (cfg.bed_target < thermalManager.degTargetBed())
        thermalManager.setTargetBed(cfg.bed_target);
-+    bed_off_ms = next_millis(millis() + IDLE_BED_OFF_MS);
++    if (thermalManager.degTargetBed() > 0) bed_off_ms = next_millis(millis() + IDLE_BED_OFF_MS);
    #endif
  }
  
@@ -81,12 +81,12 @@ diff --git a/Marlin/src/feature/hotend_idle.h b/Marlin/src/feature/hotend_idle.h
 index d215e27..1ce848b 100644
 --- a/Marlin/src/feature/hotend_idle.h
 +++ b/Marlin/src/feature/hotend_idle.h
-@@ -43,7 +43,7 @@ public:
+@@ -43,7 +43,8 @@ public:
    static void check();
    static hotend_idle_settings_t cfg;
++  static millis_t bed_off_ms;
  private:
--  static millis_t next_protect_ms;
-+  static millis_t next_protect_ms, bed_off_ms;
+   static millis_t next_protect_ms;
    static void check_hotends(const millis_t &ms);
    static void check_e_motion(const millis_t &ms);
    static void timed_out();
@@ -137,26 +137,6 @@ index 981c375..9a8fa2e 100644
  
  #if ENABLED(TMC_DEBUG)
    #if ENABLED(MONITOR_DRIVER_STATUS)
-diff --git a/Marlin/src/gcode/eeprom/M500-M504.cpp b/Marlin/src/gcode/eeprom/M500-M504.cpp
-index ffa6d5c..324544e 100644
---- a/Marlin/src/gcode/eeprom/M500-M504.cpp
-+++ b/Marlin/src/gcode/eeprom/M500-M504.cpp
-@@ -22,6 +22,7 @@
- 
- #include "../gcode.h"
- #include "../../module/settings.h"
-+#include "../../module/planner.h"
- #include "../../inc/MarlinConfig.h"
- 
- #if ENABLED(CONFIGURATION_EMBEDDING)
-@@ -33,6 +34,7 @@
-  * M500: Store settings in EEPROM
-  */
- void GcodeSuite::M500() {
-+  planner.synchronize();  // Saving to the LPC1768's flash stops the motors for a moment
-   (void)settings.save();
- }
- 
 diff --git a/Marlin/src/module/temperature.cpp b/Marlin/src/module/temperature.cpp
 index c92fadd..3720aea 100644
 --- a/Marlin/src/module/temperature.cpp
@@ -170,3 +150,77 @@ index c92fadd..3720aea 100644
    #if BOGUS_TEMPERATURE_GRACE_PERIOD
      #define HAS_BOGUS_TEMPERATURE_GRACE_PERIOD 1
    #endif
+--- a/Marlin/src/gcode/temp/M140_M190.cpp
++++ b/Marlin/src/gcode/temp/M140_M190.cpp
+@@ -32,6 +32,7 @@
+ 
+ #include "../gcode.h"
+ #include "../../module/temperature.h"
++#include "../../feature/hotend_idle.h"
+ #include "../../lcd/marlinui.h"
+ 
+ /**
+@@ -100,6 +101,7 @@
+ 
+   if (!anneal) {
+     thermalManager.setTargetBed(temp);
++    TERN_(HOTEND_IDLE_TIMEOUT, hotend_idle.bed_off_ms = 0); // Somebody wants this temperature now
+     thermalManager.isHeatingBed() ? LCD_MESSAGE(MSG_BED_HEATING) : LCD_MESSAGE(MSG_BED_COOLING);
+   }
+ 
+--- a/Marlin/src/gcode/gcode.cpp
++++ b/Marlin/src/gcode/gcode.cpp
+@@ -938,10 +938,11 @@
+         #if ANY(FTM_SMOOTHING, FTM_POLYS)
+           case 494: M494(); break;                                // M494: Fixed-Time Motion extras
+         #endif
+-        #if ENABLED(RESONANCE_TEST)
+-          case 495: M495(); break;                                // M495: Resonance test for Input Shaping
+-          case 496: M496(); break;                                // M496: Abort resonance test
+-        #endif
++      #endif
++
++      #if ENABLED(RESONANCE_TEST)
++        case 495: M495(); break;                                  // M495: Resonance test for Input Shaping
++        case 496: M496(); break;                                  // M496: Abort resonance test
+       #endif
+ 
+       case 500: M500(); break;                                    // M500: Store settings in EEPROM
+--- a/Marlin/src/feature/resonance/resonance_generator.cpp
++++ b/Marlin/src/feature/resonance/resonance_generator.cpp
+@@ -58,7 +58,6 @@
+   motion.blocking_move_xy(X_CENTER, Y_CENTER, Z_CLEARANCE_FOR_HOMING);
+ 
+   rt_params.start_pos = motion.position;
+-  active = true;
+   done = false;
+ 
+   // Clamp Z-axis acceleration for safety
+@@ -84,6 +83,8 @@
+   freq_mul_inc = F2FPQ(exp2f(RESONANCE_TS / rt_params.octave_duration) - 1.0f);
+   // Use Q28 for phase calculation only for consistency between freq and phase (Q16 is enough)
+   phase_inc_fp = F2FPQ((2.0f * M_PI) * RESONANCE_TS);
++
++  active = true; // Last, because the stepper interrupt uses the values above
+ }
+ 
+ void ResonanceGenerator::abort() {
+--- a/Marlin/src/feature/resonance/resonance_generator.cpp
++++ b/Marlin/src/feature/resonance/resonance_generator.cpp
+@@ -96,6 +96,8 @@
+ }
+ 
+ void ResonanceGenerator::reset() {
++  // The stepper interrupt must never see "active" together with an axis that is already cleared
++  CRITICAL_SECTION_START();
+   rt_params = resonance_test_params_t();
+   #if HAS_STANDARD_MOTION
+     if (!TERN0(FT_MOTION, ftMotion.cfg.active))
+@@ -103,6 +105,7 @@
+   #endif
+   active = false;
+   done = false;
++  CRITICAL_SECTION_END();
+ }
+ 
+ float ResonanceGenerator::calc_next_pos() {

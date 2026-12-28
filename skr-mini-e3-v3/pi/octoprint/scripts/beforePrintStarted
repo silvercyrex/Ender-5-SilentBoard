@@ -1,0 +1,9 @@
+; Ender 5 start: X and Y motors stay on for up to 4 hours without a move, so a long
+; pause does not lose the position. afterPrintDone and afterPrintCancelled set the
+; normal 2 minutes again.
+; Only lines that finish at once may be in this script. OctoPrint sets its state to
+; "printing" behind it, without looking. A Pause pressed during a slow line (G28, M190)
+; would be lost and the print would go on.
+; The first line tells the screen now. The plugin says it too, but maybe only after the warm-up.
+M118 P1 A1 action:print_start
+M84 S14400

@@ -1,0 +1,874 @@
+diff --git a/TFT/src/User/API/Mainboard_AckHandler.c b/TFT/src/User/API/Mainboard_AckHandler.c
+index 79d0779..957462d 100644
+--- a/TFT/src/User/API/Mainboard_AckHandler.c
++++ b/TFT/src/User/API/Mainboard_AckHandler.c
+@@ -1,5 +1,6 @@
+ #include "Mainboard_AckHandler.h"
+ #include "includes.h"
++#include "PrintGuard.h"
+ #include "RRFAckHandler.hpp"
+ 
+ typedef enum  // popup message types available to display an echo message
+@@ -221,6 +222,9 @@ static inline bool processKnownEcho(void)
+   // display the busy indicator
+   drawBusySign();
+ 
++  if (strstr(ack_cache, "busy:"))
++    printGuardBusySeen();
++
+   if (isKnown)
+   {
+     if (knownEcho[i].notifyType == ECHO_NOTIFY_NONE)
+@@ -283,7 +287,8 @@ static inline void hostActionCommands(void)
+   }
+   else if (ack_seen(":print_end"))  // print ended from remote host (e.g. OctoPrint etc.)
+   {
+-    endPrint();
++    if (!printGuardForeignEnd())
++      endPrint();
+   }
+   else if (ack_seen(":pause") || ack_seen(":paused"))
+   {
+@@ -306,7 +311,8 @@ static inline void hostActionCommands(void)
+   }
+   else if (ack_seen(":cancel"))  // to be added to Marlin abortprint routine
+   {
+-    setPrintAbort();
++    if (!printGuardForeignEnd())
++      setPrintAbort();
+   }
+   else if (ack_seen(":prompt_begin "))
+   {
+@@ -618,6 +624,7 @@ void parseAck(void)
+ 
+       avoid_terminal = !infoSettings.terminal_ack;
+       heatSetNextUpdateTime();  // set next temperature query time or timeout
++      printGuardTempSeen();
+     }
+     // parse and store M114 E, extruder position. Required "M114_DETAIL" in Marlin
+     else if (ack_seen("Count E:"))
+@@ -641,6 +648,8 @@ void parseAck(void)
+             coordinateSetAxisActual(E_AXIS, ack_value());
+         }
+       }
++
++      printGuardPositionSeen();
+     }
+     // parse and store feed rate percentage
+     else if (ack_seen("FR:") || (infoMachineSettings.firmwareType == FW_SMOOTHIEWARE && ack_seen("Speed factor at ")))
+diff --git a/TFT/src/User/API/Mainboard_CmdHandler.c b/TFT/src/User/API/Mainboard_CmdHandler.c
+index aa21297..832fe6e 100644
+--- a/TFT/src/User/API/Mainboard_CmdHandler.c
++++ b/TFT/src/User/API/Mainboard_CmdHandler.c
+@@ -1,5 +1,6 @@
+ #include "Mainboard_CmdHandler.h"
+ #include "includes.h"
++#include "PrintGuard.h"
+ #include "RRFStatusControl.h"
+ 
+ #define CMD_QUEUE_SIZE  20
+@@ -533,6 +534,7 @@ static void syncTargetTemp(uint8_t index)
+   if (cmd_seen('S'))
+   {
+     temp = cmd_value();
++    printGuardOwnTarget(index, temp);
+ 
+     if (temp != heatGetTargetTemp(index))
+       heatSetTargetTemp(index, temp, FROM_CMD);
+@@ -1027,7 +1029,11 @@ void sendQueueCmd(void)
+           if (fromTFT)
+           {
+             if (GET_BIT(infoSettings.general_settings, INDEX_EMULATED_M109_M190) == 0)  // if emulated M109 / M190 is disabled
++            {
++              if (cmd_seen('S') || cmd_seen('R')) printGuardOwnTarget(heatGetCurrentHotend(), cmd_value());
++
+               break;
++            }
+ 
+             cmd_ptr[cmd_base_index + 3] = '4';  // avoid to send M109 to Marlin, send M104
+             setHeatingWaiting(cmd_seen('T') ? cmd_value() : heatGetCurrentHotend());
+@@ -1097,7 +1103,11 @@ void sendQueueCmd(void)
+           if (fromTFT)
+           {
+             if (GET_BIT(infoSettings.general_settings, INDEX_EMULATED_M109_M190) == 0)  // if emulated M109 / M190 is disabled
++            {
++              if (cmd_seen('S') || cmd_seen('R')) printGuardOwnTarget(BED, cmd_value());
++
+               break;
++            }
+ 
+             cmd_ptr[cmd_base_index + 2] = '4';  // avoid to send M190 to Marlin, send M140
+             setHeatingWaiting(BED);
+@@ -1474,6 +1484,8 @@ void sendQueueCmd(void)
+       break;  // end parsing M-codes
+ 
+     case 'G':
++      printGuardOwnGcode(cmd_value());
++
+       switch (cmd_value())
+       {
+         case 0:  // G0
+@@ -1484,7 +1496,10 @@ void sendQueueCmd(void)
+           for (AXIS i = X_AXIS; i < TOTAL_AXIS; i++)
+           {
+             if (cmd_seen(axisID[i]))
++            {
+               coordinateSetAxisTarget(i, cmd_float());
++              printGuardAxisSent(i);
++            }
+           }
+ 
+           if (cmd_seen('F'))
+@@ -1564,6 +1579,7 @@ void sendQueueCmd(void)
+             if (cmd_seen(axisID[i]))
+             {
+               coordinateSetAxisTarget(i, cmd_float());
++              printGuardAxisSent(i);
+ 
+               #ifdef FIL_RUNOUT_PIN
+                 if (i == E_AXIS)  // reset SFS status. Avoid false Filament runout caused by G92 resetting E-axis position
+diff --git a/TFT/src/User/API/Mainboard_FlowControl.c b/TFT/src/User/API/Mainboard_FlowControl.c
+index ab6c15f..8f876c8 100644
+--- a/TFT/src/User/API/Mainboard_FlowControl.c
++++ b/TFT/src/User/API/Mainboard_FlowControl.c
+@@ -1,6 +1,9 @@
+ #include "Mainboard_FlowControl.h"
+ #include "includes.h"
+ #include "RRFStatusControl.h"
++#include "Maintainer.h"
++#include "PrintGuard.h"
++#include "WiFiPort.h"
+ 
+ CLOCKS mcuClocks;
+ PRIORITY_COUNTER priorityCounter;
+@@ -51,6 +54,10 @@ void loopBackEnd(void)
+     Serial_GetFromUART();
+   #endif
+ 
++  wifiPortLoop();
++  printGuardLoop();
++  maintainerLoop();
++
+   // handle USB communication
+   #ifdef USB_FLASH_DRIVE_SUPPORT
+     USB_LoopProcess();
+diff --git a/TFT/src/User/API/Mainboard_FlowControl.h b/TFT/src/User/API/Mainboard_FlowControl.h
+index 4279d48..44e63ae 100644
+--- a/TFT/src/User/API/Mainboard_FlowControl.h
++++ b/TFT/src/User/API/Mainboard_FlowControl.h
+@@ -13,7 +13,7 @@ extern "C" {
+ #define FE_PRIORITY_DIVIDER 16     // a divider value of 16 -> run 6% of the time only. Use a power of 2 for performance reasons!
+ #define CMD_PREFETCH_COUNT  1      // maximum number of gcodes to prefetch from TFT media and to copy into command queue
+ #define ACK_TIMEOUT         15000  // 15 seconds (1 sec is 1000)
+-#define MAX_MENU_DEPTH      10     // max sub menu depth
++#define MAX_MENU_DEPTH      16     // max sub menu depth. 10 is not enough for a message box over the port settings during a print
+ 
+ // menu macros
+ #define OPEN_MENU(x)    infoMenu.menu[++infoMenu.cur] = x
+diff --git a/TFT/src/User/API/Printing.c b/TFT/src/User/API/Printing.c
+--- a/TFT/src/User/API/Printing.c
++++ b/TFT/src/User/API/Printing.c
+@@ -1,5 +1,6 @@
+ #include "Printing.h"
+ #include "includes.h"
++#include "PrintGuard.h"
+ 
+ PRINT_SUMMARY infoPrintSummary = {.name[0] = '\0', 0, 0, 0, 0, false};
+ 
+@@ -103,23 +104,36 @@ static void waitForAbort(void)
+ 
+   uint16_t rIndex_old = -1;  // out of band value -1 will guarantee the beginning of M108 transmission loop
+   uint16_t rIndex;
++  uint32_t startTime = OS_GetTimeMs();
++
++  printGuardStopBegin();
+ 
+   popupSplash(DIALOG_TYPE_INFO, LABEL_SCREEN_INFO, LABEL_BUSY);
+   loopPopup();  // trigger the immediate draw of the above popup
+ 
+-  // send M108 with a minimum interval of 10ms (to avoid unknown command error messages) if a reply has been also received
+-  TASK_LOOP_WHILE(!infoPrinting.aborted,
+-                  if (OS_GetTimeMs() - Serial_GetTimestampTX(SERIAL_PORT) >= 10 &&
+-                      (rIndex = Serial_GetReadingIndexRX(SERIAL_PORT)) != rIndex_old)
+-                  {
+-                    sendEmergencyCmd("M108\n");
+-                    rIndex_old = rIndex;
+-                  }
+-                 );
++  // send M108 with a minimum interval of 10ms (to avoid unknown command error messages) if a reply has been also received.
++  // Give up after a while: the host that should confirm the abort may have stopped working.
++  // TASK_LOOP_WHILE is not used here: it would wait for the user if a message box opens, with the heaters still on
++  while (infoPrinting.printing && !infoPrinting.aborted && OS_GetTimeMs() - startTime < STOP_TIMEOUT_MS)
++  {
++    if (OS_GetTimeMs() - Serial_GetTimestampTX(SERIAL_PORT) >= 10 &&
++        (rIndex = Serial_GetReadingIndexRX(SERIAL_PORT)) != rIndex_old)
++    {
++      sendEmergencyCmd("M108\n");
++      rIndex_old = rIndex;
++    }
++
++    loopProcess();
++  }
+ 
+   // remove any enqueued command that could come from TFT media or a supplementary serial port
+   // (if printing from TFT media or remote host) during the loop above
+   clearQueueAndMore();
++
++  if (infoPrinting.printing)  // no answer
++    printGuardForceStop();
++
++  printGuardStopEnd();
+ }
+ 
+ void setPrintExpectedTime(uint32_t expectedTime)
+@@ -408,7 +422,12 @@ bool startPrintFromRemoteHost(const char * filename)
+ 
+   // if printing from TFT media or onboard media, exit
+   if (infoPrinting.printing && infoFile.source <= FS_ONBOARD_MEDIA)
++  {
++    if (infoFile.source < FS_ONBOARD_MEDIA)
++      printGuardRefuseRemotePrint();
++
+     return false;
++  }
+ 
+   // always clean infoPrinting first and then set the needed attributes
+   clearInfoPrint();
+@@ -495,6 +514,7 @@ bool startPrint(void)
+ 
+   // we assume infoPrinting is clean, so we need to set only the needed attributes
+   infoPrinting.printing = true;
++  printGuardStarted();
+ 
+   // execute pre print start tasks
+   if (!printRestore && GET_BIT(infoSettings.send_gcodes, SEND_GCODES_START_PRINT))  // PLR continue printing, CAN NOT use start gcode
+@@ -611,6 +631,12 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+   if (!infoPrinting.printing) return false;
+   if (infoPrinting.paused == isPause) return false;
+ 
++  if (printGuardHolds())  // for example after a resume: the position is not back yet, a new pause would remember the wrong one
++  {
++    addToast(DIALOG_TYPE_INFO, "One moment, please");
++    return false;
++  }
++
+   loopDetected = true;
+ 
+   switch (infoFile.source)
+@@ -627,6 +653,7 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+       }
+ 
+       static COORDINATE tmp;
++      static bool parked = false;
+ 
+       bool isRelative = coordinateGetRelative();
+       bool isRelativeE = coordinateGetRelativeExtruder();
+@@ -640,17 +667,20 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+         else if (pauseType == PAUSE_NORMAL)  // send command only for pause originated from TFT
+         {
+           coordinateGetAll(&tmp);
++          parked = printGuardPositionKnown();  // otherwise (warm-up) stay there: there is no way back
+ 
+           if (isRelative == true)  mustStoreCmd("G90\n");
+           if (isRelativeE == true) mustStoreCmd("M82\n");
+ 
+-          if (heatGetCurrentTemp(heatGetCurrentHotend()) > infoSettings.min_ext_temp)
++          mustStoreCmd("G92 E%.5f\n", tmp.axis[E_AXIS]);  // after a print from the Pi the printer counts from another value
++
++          if (parked && heatGetCurrentTemp(heatGetCurrentHotend()) > infoSettings.min_ext_temp)
+           {
+             mustStoreCmd("G1 E%.5f F%d\n", tmp.axis[E_AXIS] - infoSettings.pause_retract_len,
+                          infoSettings.pause_feedrate[FEEDRATE_E]);
+           }
+ 
+-          if (coordinateIsKnown())
++          if (parked && coordinateIsKnown())
+           {
+             mustStoreCmd("G1 Z%.3f F%d\n", tmp.axis[Z_AXIS] + infoSettings.pause_z_raise, infoSettings.pause_feedrate[FEEDRATE_Z]);
+             mustStoreCmd("G1 X%.3f Y%.3f F%d\n", infoSettings.pause_pos[X_AXIS], infoSettings.pause_pos[Y_AXIS],
+@@ -669,9 +699,12 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+         if (infoPrinting.pauseType == PAUSE_M0)
+         {
+           breakAndContinue();  // clear the queue and send a break and continue
++          printGuardReheat();
+         }
+         else if (pauseType == PAUSE_NORMAL)  // send command only for pause originated from TFT
+         {
++          bool canExtrude = printGuardReheat();  // the printer turns the heaters off during a long pause
++
+           if (isRelative == true)  mustStoreCmd("G90\n");
+           if (isRelativeE == true) mustStoreCmd("M82\n");
+ 
+@@ -679,13 +712,13 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+           { // no purge
+             extrusionDuringPause = false;
+           }
+-          else if (heatGetCurrentTemp(heatGetCurrentHotend()) > infoSettings.min_ext_temp)
++          else if (canExtrude && parked)
+           { // purge
+             mustStoreCmd("G1 E%.5f F%d\n", tmp.axis[E_AXIS] - infoSettings.pause_retract_len + infoSettings.resume_purge_len,
+                          infoSettings.pause_feedrate[FEEDRATE_E]);
+           }
+ 
+-          if (coordinateIsKnown())
++          if (parked && coordinateIsKnown())
+           {
+             mustStoreCmd("G1 X%.3f Y%.3f F%d\n", tmp.axis[X_AXIS], tmp.axis[Y_AXIS], infoSettings.pause_feedrate[FEEDRATE_XY]);
+             mustStoreCmd("G1 Z%.3f F%d\n", tmp.axis[Z_AXIS], infoSettings.pause_feedrate[FEEDRATE_Z]);
+@@ -720,6 +753,9 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+ 
+   infoPrinting.paused = isPause;  // update pause status after pause/resume procedure
+ 
++  if (isPause && isPrintingFromTFT())
++    printGuardPaused();
++
+   loopDetected = false;  // finally, remove lock and exit
+   return true;
+ }
+@@ -780,6 +816,9 @@ void setPrintPause(HOST_STATUS hostStatus, PAUSE_TYPE pauseType)
+     infoPrinting.pauseType = pauseType;
+   }
+ 
++  // the screen's own print has no host status, and a late message must not start one when nothing prints
++  if (isPrintingFromTFT() || (!infoPrinting.printing && infoHost.status == HOST_STATUS_IDLE)) return;
++
+   // in case of printing from Marlin Mode (infoPrinting.printing set to "false") or printing from remote host
+   // (e.g. OctoPrint) or infoSettings.m27_active set to "false", infoHost.status is always forced to
+   // "HOST_STATUS_PAUSED" because no other notification will be received
+@@ -794,6 +833,9 @@ void setPrintResume(HOST_STATUS hostStatus)
+   // no need to check it is printing when setting the value to "false"
+   infoPrinting.paused = false;
+ 
++  // the screen's own print has no host status, and a late message must not start one when nothing prints
++  if (isPrintingFromTFT() || (!infoPrinting.printing && infoHost.status == HOST_STATUS_IDLE)) return;
++
+   // in case of printing from Marlin Mode (infoPrinting.printing set to "false") or printing from remote host
+   // (e.g. OctoPrint) or infoSettings.m27_active set to "false", infoHost.status is always forced to
+   // "HOST_STATUS_PRINTING" because no other notification will be received
+@@ -807,7 +849,7 @@ void loopPrintFromTFT(void)
+ {
+   if (!infoPrinting.printing) return;
+   if (infoFile.source >= FS_ONBOARD_MEDIA) return;     // if not printing from TFT media
+-  if (infoPrinting.paused || heatIsWaiting()) return;
++  if (infoPrinting.paused || heatIsWaiting() || printGuardHolds()) return;
+   if (!InfoHost_IsCmdFromTFTSendable()) return;        // if gcode command from TFT media is not sendable
+ 
+   // if here, we proceed with only one of the following scenarios, in the provided order:
+diff --git a/TFT/src/User/API/SerialConnection.c b/TFT/src/User/API/SerialConnection.c
+index 3777f3f..3a345cb 100644
+--- a/TFT/src/User/API/SerialConnection.c
++++ b/TFT/src/User/API/SerialConnection.c
+@@ -1,5 +1,6 @@
+ #include "SerialConnection.h"
+ #include "includes.h"
++#include "WiFiPort.h"
+ 
+ #define SERIAL_PORT_RX_QUEUE_SIZE   NOBEYOND(256, RAM_SIZE * 64, 4096)  // ACK messages reading queue from mainboard
+ #define SERIAL_PORT_2_RX_QUEUE_SIZE 512
+@@ -103,7 +104,7 @@ void Serial_Forward(SERIAL_PORT_INDEX portIndex, const char * msg)
+   for (; portIndex < portCount; portIndex++)
+   {
+     // forward data only if serial port is enabled
+-    if (infoSettings.serial_port[portIndex] > 0
++    if (infoSettings.serial_port[portIndex] > 0 && portIndex != WIFI_PORT  // the Wi-Fi port never gets printer messages
+       #ifdef SERIAL_DEBUG_PORT
+         && serialPort[portIndex].port != SERIAL_DEBUG_PORT  // do not forward data to serial debug port
+       #endif
+@@ -164,7 +165,11 @@ uint16_t Serial_Get(uint8_t port, char * buf, uint16_t bufSize)
+   //       If so, the check could be commented out just to improve performance. Just keep it to make the code more robust
+   //
+   if (bufSize < (msgSize + 1))  // +1 is for the terminating null character '\0'
++  {
++    dmaL1Data_ptr->flag = dmaL1Data_ptr->rIndex = (flag + 1) % cacheSize;  // drop the line, otherwise it would block this port forever
++
+     return 0;
++  }
+ 
+   // if data is one chunk only, retrieve data from upper part of circular cache
+   if (rIndex <= flag)
+@@ -202,6 +207,7 @@ uint16_t Serial_Get(uint8_t port, char * buf, uint16_t bufSize)
+ void Serial_GetFromUART(void)
+ {
+   CMD cmd;
++  uint16_t len;
+ 
+   // scan all the supplementary serial ports
+   for (SERIAL_PORT_INDEX portIndex = PORT_2; portIndex < SERIAL_PORT_COUNT; portIndex++)
+@@ -213,9 +219,12 @@ void Serial_GetFromUART(void)
+       #endif
+       )
+     {
+-      while (Serial_DataAvailableRX(serialPort[portIndex].port) && Serial_Get(serialPort[portIndex].port, cmd, CMD_MAX_SIZE) != 0)
++      while (Serial_DataAvailableRX(serialPort[portIndex].port) && (len = Serial_Get(serialPort[portIndex].port, cmd, CMD_MAX_SIZE)) != 0)
+       {
+-        handleCmd(cmd, portIndex);
++        if (portIndex == WIFI_PORT)  // Wi-Fi messages only, never G-code
++          wifiPortReceive(cmd, len);
++        else
++          handleCmd(cmd, portIndex);
+       }
+     }
+   }
+diff --git a/TFT/src/User/API/menu.c b/TFT/src/User/API/menu.c
+index 449ee74..80e944a 100644
+--- a/TFT/src/User/API/menu.c
++++ b/TFT/src/User/API/menu.c
+@@ -671,7 +671,8 @@ void loopBusySignClear(void)
+ 
+   if (menuType == MENU_TYPE_FULLSCREEN)
+   {
+-    curMenuRedrawHandle();
++    if (curMenuRedrawHandle != NULL)  // some full screen menus have none
++      curMenuRedrawHandle();
+   }
+   else
+   {
+diff --git a/TFT/src/User/Menu/ConnectionSettings.c b/TFT/src/User/Menu/ConnectionSettings.c
+index b6c7556..c947131 100644
+--- a/TFT/src/User/Menu/ConnectionSettings.c
++++ b/TFT/src/User/Menu/ConnectionSettings.c
+@@ -1,5 +1,6 @@
+ #include "ConnectionSettings.h"
+ #include "includes.h"
++#include "Maintainer.h"
+ 
+ static SERIAL_PORT_INDEX portIndex = 0;  // index on serialPort array
+ 
+@@ -129,6 +130,8 @@ static void menuSerialPorts(void)
+ 
+ void menuConnectionSettings(void)
+ {
++  if (!maintainerAllowed(menuConnectionSettings)) return;
++
+   MENUITEMS connectionSettingsItems = {
+     // title
+     LABEL_CONNECTION_SETTINGS,
+diff --git a/TFT/src/User/Menu/FeatureSettings.c b/TFT/src/User/Menu/FeatureSettings.c
+index 655e088..6ae9ac3 100644
+--- a/TFT/src/User/Menu/FeatureSettings.c
++++ b/TFT/src/User/Menu/FeatureSettings.c
+@@ -1,5 +1,6 @@
+ #include "FeatureSettings.h"
+ #include "includes.h"
++#include "Maintainer.h"
+ 
+ // add key number index of the items
+ typedef enum
+@@ -254,6 +255,8 @@ static void loadFeatureSettings(LISTITEM * item, uint16_t item_index, uint8_t it
+ 
+ void menuFeatureSettings(void)
+ {
++  if (!maintainerAllowed(menuFeatureSettings)) return;
++
+   LABEL title = {LABEL_FEATURE_SETTINGS};
+ 
+   // set item types
+diff --git a/TFT/src/User/Menu/MachineSettings.c b/TFT/src/User/Menu/MachineSettings.c
+index 1777c2a..3426153 100644
+--- a/TFT/src/User/Menu/MachineSettings.c
++++ b/TFT/src/User/Menu/MachineSettings.c
+@@ -1,8 +1,11 @@
+ #include "MachineSettings.h"
+ #include "includes.h"
++#include "Maintainer.h"
+ 
+ void menuCustom(void)
+ {
++  if (!maintainerAllowed(menuCustom)) return;
++
+   CUSTOM_GCODES customcodes;
+ 
+   // load custom codes
+@@ -93,6 +96,8 @@ static void menuEepromSettings(void)
+ 
+ void menuMachineSettings(void)
+ {
++  if (!maintainerAllowed(menuMachineSettings)) return;
++
+   // 1 title, ITEM_PER_PAGE items (icon + label)
+   MENUITEMS machineSettingsItems = {
+     // title
+diff --git a/TFT/src/User/Menu/MainPage.c b/TFT/src/User/Menu/MainPage.c
+index 937de3f..71979e8 100644
+--- a/TFT/src/User/Menu/MainPage.c
++++ b/TFT/src/User/Menu/MainPage.c
+@@ -1,5 +1,7 @@
+ #include "MainPage.h"
+ #include "includes.h"
++#include "TurnOff.h"
++#include "WiFiMenu.h"
+ 
+ void menuMain(void)
+ {
+@@ -9,16 +11,12 @@ void menuMain(void)
+     LABEL_MAINMENU,
+     // icon                          label
+     {
+-      {ICON_HEAT_FAN,                LABEL_UNIFIEDHEAT},
+-      {ICON_HOME_MOVE,               LABEL_UNIFIEDMOVE},
+-      #ifdef LOAD_UNLOAD_M701_M702
+-        {ICON_EXTRUDE,                 LABEL_LOAD_UNLOAD_SHORT},
+-      #else
+-        {ICON_EXTRUDE,                 LABEL_EXTRUDE},
+-      #endif
+-      {ICON_STOP,                    LABEL_EMERGENCYSTOP},
+-      {ICON_GCODE,                   LABEL_TERMINAL},
+-      {ICON_CUSTOM,                  LABEL_CUSTOM},
++      {ICON_PRINT,                   LABEL_PRINT},
++      {ICON_HEAT_FAN,                LABEL_HEAT},
++      {ICON_LOAD,                    {.address = "Filament"}},
++      {ICON_HOME_MOVE,               LABEL_MOVE},
++      {ICON_CONNECTION_SETTINGS,     {.address = "Wi-Fi"}},
++      {ICON_SHUT_DOWN,               {.address = "Turn off"}},
+       {ICON_SETTINGS,                LABEL_SETTINGS},
+       {ICON_BACK,                    LABEL_BACK},
+     }
+@@ -26,13 +24,10 @@ void menuMain(void)
+ 
+   KEY_VALUES key_num = KEY_IDLE;
+ 
+-  if (infoMachineSettings.firmwareType == FW_REPRAPFW)
+-    mainPageItems.items[5].label.index = LABEL_MACROS;
+-
+-  if (infoSettings.status_screen != 1)
++  if (infoSettings.status_screen != 1)  // this is the first screen
+   {
+-    mainPageItems.items[7].icon = ICON_PRINT;
+-    mainPageItems.items[7].label.index = LABEL_PRINT;
++    mainPageItems.items[7].icon = ICON_NULL;
++    mainPageItems.items[7].label.index = LABEL_NULL;
+   }
+ 
+   menuDrawPage(&mainPageItems);
+@@ -44,11 +39,11 @@ void menuMain(void)
+     switch (key_num)
+     {
+       case KEY_ICON_0:
+-        OPEN_MENU(menuUnifiedHeat);
++        OPEN_MENU(menuPrint);
+         break;
+ 
+       case KEY_ICON_1:
+-        OPEN_MENU(menuUnifiedMove);
++        OPEN_MENU(menuUnifiedHeat);
+         break;
+ 
+       case KEY_ICON_2:
+@@ -60,27 +55,15 @@ void menuMain(void)
+         break;
+ 
+       case KEY_ICON_3:
+-        // Emergency Stop : Used for emergency stopping, a reset is required to return to operational mode.
+-        // it may need to wait for a space to open up in the command queue.
+-        // Enable EMERGENCY_PARSER in Marlin Firmware for an instantaneous M112 command.
+-        sendEmergencyCmd("M112\n");
++        OPEN_MENU(menuUnifiedMove);
+         break;
+ 
+       case KEY_ICON_4:
+-        OPEN_MENU(menuTerminal);
++        OPEN_MENU(menuWiFi);
+         break;
+ 
+       case KEY_ICON_5:
+-        if (infoMachineSettings.firmwareType != FW_REPRAPFW)
+-        {
+-          OPEN_MENU(menuCustom);
+-        }
+-        else
+-        {
+-          strcpy(infoFile.path, "Macros");
+-
+-          OPEN_MENU(menuCallMacro);
+-        }
++        turnOffAsk();
+         break;
+ 
+       case KEY_ICON_6:
+@@ -88,9 +71,7 @@ void menuMain(void)
+         break;
+ 
+       case KEY_ICON_7:
+-        if (infoSettings.status_screen != 1)
+-          OPEN_MENU(menuPrint);
+-        else
++        if (infoSettings.status_screen == 1)
+           CLOSE_MENU();
+         break;
+ 
+diff --git a/TFT/src/User/Menu/More.c b/TFT/src/User/Menu/More.c
+index 6705ce6..c699558 100644
+--- a/TFT/src/User/Menu/More.c
++++ b/TFT/src/User/Menu/More.c
+@@ -10,8 +10,8 @@ static const MENUITEMS moreItems = {
+     {ICON_FAN,                     LABEL_FAN},
+     {ICON_EXTRUDE,                 LABEL_EXTRUDE},
+     {ICON_PERCENTAGE,              LABEL_PERCENTAGE},
+-    {ICON_FEATURE_SETTINGS,        LABEL_FEATURE_SETTINGS},
+-    {ICON_MACHINE_SETTINGS,        LABEL_MACHINE_SETTINGS},
++    {ICON_SETTINGS,                LABEL_SETTINGS},
++    {ICON_NULL,                    LABEL_NULL},
+     #ifdef LOAD_UNLOAD_M701_M702
+       {ICON_EXTRUDE,                 LABEL_LOAD_UNLOAD_SHORT},
+     #else
+@@ -69,11 +69,7 @@ void menuMore(void)
+         break;
+ 
+       case KEY_ICON_4:
+-        OPEN_MENU(menuFeatureSettings);
+-        break;
+-
+-      case KEY_ICON_5:
+-        OPEN_MENU(menuMachineSettings);
++        OPEN_MENU(menuSettings);
+         break;
+ 
+       case KEY_ICON_6:
+diff --git a/TFT/src/User/Menu/ParameterSettings.c b/TFT/src/User/Menu/ParameterSettings.c
+index 9151414..b7fcaed 100644
+--- a/TFT/src/User/Menu/ParameterSettings.c
++++ b/TFT/src/User/Menu/ParameterSettings.c
+@@ -1,5 +1,6 @@
+ #include "ParameterSettings.h"
+ #include "includes.h"
++#include "Maintainer.h"
+ 
+ static const LABEL parameterTypes[PARAMETERS_COUNT] = {
+   LABEL_STEPS_SETTING,
+@@ -256,6 +257,8 @@ static void loadParameters(LISTITEM * parameterMainItem, uint16_t index, uint8_t
+ // main parameter menu
+ void menuParameterSettings(void)
+ {
++  if (!maintainerAllowed(menuParameterSettings)) return;
++
+   uint8_t enabledParameterCount = getEnabledParameterCount();
+   uint8_t totalItems = (infoMachineSettings.EEPROM == 1) ? (enabledParameterCount + P_SETTINGS_COUNT) : enabledParameterCount;
+   uint16_t curIndex = KEY_IDLE;
+diff --git a/TFT/src/User/Menu/PreheatMenu.c b/TFT/src/User/Menu/PreheatMenu.c
+index aa2bd2b..224430b 100755
+--- a/TFT/src/User/Menu/PreheatMenu.c
++++ b/TFT/src/User/Menu/PreheatMenu.c
+@@ -110,13 +110,20 @@ void menuPreheat(void)
+ 
+   setPreheatIcon(&preheatItems.items[KEY_ICON_6], nowHeater);
+ 
+-  menuDrawPage(&preheatItems);
+-
+   W25Qxx_ReadBuffer((uint8_t *) &preheatStore, PREHEAT_STORE_ADDR, sizeof(PREHEAT_STORE));
+ 
+   for (int i = 0; i < PREHEAT_COUNT; i++)
+   {
+-    refreshPreheatIcon(&preheatStore, i, false);
++    if (preheatStore.preheat_name[i][0] == '-')  // unused, see config.ini
++      preheatItems.items[i].icon = ICON_NULL;
++  }
++
++  menuDrawPage(&preheatItems);
++
++  for (int i = 0; i < PREHEAT_COUNT; i++)
++  {
++    if (preheatItems.items[i].icon != ICON_NULL)
++      refreshPreheatIcon(&preheatStore, i, false);
+   }
+ 
+   while (MENU_IS(menuPreheat))
+@@ -131,6 +138,9 @@ void menuPreheat(void)
+       case KEY_ICON_3:
+       case KEY_ICON_4:
+       case KEY_ICON_5:
++        if (preheatItems.items[key_num].icon == ICON_NULL)
++          break;
++
+         switch (nowHeater)
+         {
+           case BOTH:
+diff --git a/TFT/src/User/Menu/ScreenSettings.c b/TFT/src/User/Menu/ScreenSettings.c
+index d85310b..bb27015 100644
+--- a/TFT/src/User/Menu/ScreenSettings.c
++++ b/TFT/src/User/Menu/ScreenSettings.c
+@@ -1,5 +1,6 @@
+ #include "ScreenSettings.h"
+ #include "includes.h"
++#include "Maintainer.h"
+ 
+ enum
+ {
+@@ -525,6 +526,8 @@ static void menuBrightnessSettings(void)
+ 
+ void menuScreenSettings(void)
+ {
++  if (!maintainerAllowed(menuScreenSettings)) return;
++
+   MENUITEMS screenSettingsItems = {
+     // title
+     LABEL_SCREEN_SETTINGS,
+diff --git a/TFT/src/User/Menu/SettingsMenu.c b/TFT/src/User/Menu/SettingsMenu.c
+index 7c35bc6..5f12d54 100644
+--- a/TFT/src/User/Menu/SettingsMenu.c
++++ b/TFT/src/User/Menu/SettingsMenu.c
+@@ -1,5 +1,6 @@
+ #include "SettingsMenu.h"
+ #include "includes.h"
++#include "Maintainer.h"
+ 
+ static const MENUITEMS settingsItems = {
+   // title
+@@ -11,8 +12,8 @@ static const MENUITEMS settingsItems = {
+     {ICON_FEATURE_SETTINGS,        LABEL_FEATURE_SETTINGS},
+     {ICON_SCREEN_INFO,             LABEL_SCREEN_INFO},
+     {ICON_CONNECTION_SETTINGS,     LABEL_CONNECTION_SETTINGS},
+-    {ICON_NULL,                    LABEL_NULL},
+-    {ICON_NULL,                    LABEL_NULL},
++    {ICON_LEVELING,                LABEL_BED_LEVELING},
++    {ICON_MANUAL_LEVEL,            LABEL_LEVELING},
+     {ICON_BACK,                    LABEL_BACK},
+   }
+ };
+@@ -155,6 +156,8 @@ void menuInfo(void)
+ 
+ void menuSettings(void)
+ {
++  if (!maintainerAllowed(menuSettings)) return;
++
+   KEY_VALUES key_num = KEY_IDLE;
+ 
+   menuDrawPage(&settingsItems);
+@@ -187,6 +190,24 @@ void menuSettings(void)
+         OPEN_MENU(menuConnectionSettings);
+         break;
+ 
++      case KEY_ICON_5:
++      case KEY_ICON_6:
++        if (isPrinting())  // these move the nozzle
++        {
++          addToast(DIALOG_TYPE_ERROR, "Not while printing");
++        }
++        else if (key_num == KEY_ICON_6)
++        {
++          OPEN_MENU(menuManualLeveling);
++        }
++        else if (infoMachineSettings.leveling != BL_DISABLED)
++        {
++          storeCmd("M420\n");  // refresh ABL_STATE
++
++          OPEN_MENU(menuBedLeveling);
++        }
++        break;
++
+       case KEY_ICON_7:
+         CLOSE_MENU();
+         break;
+diff --git a/TFT/src/User/Menu/Terminal.c b/TFT/src/User/Menu/Terminal.c
+index 1e8f38a..438af46 100644
+--- a/TFT/src/User/Menu/Terminal.c
++++ b/TFT/src/User/Menu/Terminal.c
+@@ -1,5 +1,6 @@
+ #include "Terminal.h"
+ #include "includes.h"
++#include "Maintainer.h"
+ 
+ #define MAX_GCODE_COUNT       3  // gcode history slots
+ #define MAX_PAGE_COUNT        20
+@@ -1016,6 +1017,8 @@ static void menuTerminalView(void)
+ 
+ void menuTerminal(void)
+ {
++  if (!maintainerAllowed(menuTerminal)) return;
++
+   KEYBOARD_DATA keybData = {{'\0'}, 0};
+   TERMINAL_DATA termData = {{terminalBuf}, MAX_PAGE_COUNT, 0, 0, 0, 0, MAX_TERMINAL_BUF_SIZE, 0, SRC_TERMINAL_COUNT};
+ 
+diff --git a/TFT/src/User/Menu/UnifiedMove.c b/TFT/src/User/Menu/UnifiedMove.c
+index 1d0ca3b..77e302a 100644
+--- a/TFT/src/User/Menu/UnifiedMove.c
++++ b/TFT/src/User/Menu/UnifiedMove.c
+@@ -1,15 +1,6 @@
+ #include "UnifiedMove.h"
+ #include "includes.h"
+ 
+-#if DELTA_PROBE_TYPE != 0  // if Delta printer
+-
+-static void deltaCalibration(void)
+-{
+-  mustStoreCmd("G33\n");
+-}
+-
+-#endif
+-
+ void menuUnifiedMove(void)
+ {
+   MENUITEMS UnifiedMoveItems = {
+@@ -21,12 +12,8 @@ void menuUnifiedMove(void)
+       {ICON_MOVE,                    LABEL_MOVE},
+       {ICON_EXTRUDE,                 LABEL_EXTRUDE},
+       {ICON_DISABLE_STEPPERS,        LABEL_DISABLE_STEPPERS},
+-      {ICON_BABYSTEP,                LABEL_BABYSTEP},
+-      #if DELTA_PROBE_TYPE == 0  // if not Delta printer
+-        {ICON_MANUAL_LEVEL,            LABEL_LEVELING},
+-      #else
+-        {ICON_DELTA_CALIBRATE,         LABEL_CALIBRATION},
+-      #endif
++      {ICON_STOP,                    LABEL_EMERGENCYSTOP},
++      {ICON_NULL,                    LABEL_NULL},  // leveling is in the Settings menu
+       {ICON_NULL,                    LABEL_NULL},
+       {ICON_BACK,                    LABEL_BACK},
+     }
+@@ -34,12 +21,6 @@ void menuUnifiedMove(void)
+ 
+   KEY_VALUES key_num = KEY_IDLE;
+ 
+-  if (infoMachineSettings.leveling != BL_DISABLED)
+-  {
+-    UnifiedMoveItems.items[6].icon = ICON_LEVELING;
+-    UnifiedMoveItems.items[6].label.index = LABEL_BED_LEVELING;
+-  }
+-
+   menuDrawPage(&UnifiedMoveItems);
+ 
+   while (MENU_IS(menuUnifiedMove))
+@@ -65,30 +46,9 @@ void menuUnifiedMove(void)
+         break;
+ 
+       case KEY_ICON_4:
+-        OPEN_MENU(menuBabystep);
+-        break;
+-
+-      case KEY_ICON_5:
+-        #if DELTA_PROBE_TYPE == 0  // if not Delta printer
+-          OPEN_MENU(menuManualLeveling);
+-        #else
+-          #if DELTA_PROBE_TYPE != 2  // if not removable probe
+-            deltaCalibration();
+-          #else  // if removable probe
+-            popupDialog(DIALOG_TYPE_ALERT, LABEL_WARNING, LABEL_CONNECT_PROBE, LABEL_CONTINUE, LABEL_CANCEL,
+-                        deltaCalibration, NULL, NULL);
+-          #endif
+-        #endif
+-        break;
+-
+-      case KEY_ICON_6:
+-        if (infoMachineSettings.leveling != BL_DISABLED)
+-        {
+-          if (infoMachineSettings.firmwareType == FW_MARLIN)
+-            storeCmd("M420\n");  // refresh ABL_STATE
+-
+-          OPEN_MENU(menuBedLeveling);
+-        }
++        // Emergency Stop : Used for emergency stopping, a reset is required to return to operational mode.
++        // Enable EMERGENCY_PARSER in Marlin Firmware for an instantaneous M112 command.
++        sendEmergencyCmd("M112\n");
+         break;
+ 
+       case KEY_ICON_7:
+diff --git a/platformio.ini b/platformio.ini
+index 749f474..d083116 100644
+--- a/platformio.ini
++++ b/platformio.ini
+@@ -72,6 +72,7 @@ build_flags        = -fmax-errors=5
+                      -ITFT/src/User/Hal
+                      -ITFT/src/User/Menu
+                      -ITFT/src/User/Variants
++                     -ITFT/src/User/WiFi
+                      -ITFT/src/User
+                      -ITFT/src/User/API
+                      -ITFT/src/User/API/UI

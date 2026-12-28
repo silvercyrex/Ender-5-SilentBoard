@@ -1,0 +1,58 @@
+; Ender 5 resume: heat up again, push out some filament, go back.
+; After 10 minutes of pause Marlin switches the nozzle off, so always set the heaters again.
+; Without a position OctoPrint also has no temperatures from this pause, only those of
+; an older one. Then use what is set right now.
+{% set heat = pause_temperature if pause_position.x is not none else last_temperature %}
+{% if pause_position.x is none and not (0 in heat and heat[0].target) %}
+; The nozzle is off and its temperature is not known. Never go on cold: stop the print.
+@cancel
+{% else %}
+; Tell the screen before the warm-up. The plugin's own message can come after it.
+M118 P1 A1 action:resume
+; Both heat at the same time, so little waiting is left if somebody presses Stop now.
+{% if 'b' in heat and heat['b'].target %}
+M140 S{{ heat['b'].target }}
+{% endif %}
+{% if 0 in heat and heat[0].target %}
+M104 S{{ heat[0].target }}
+{% endif %}
+{% if 'b' in heat and heat['b'].target %}
+M190 S{{ heat['b'].target }}
+{% endif %}
+{% if 0 in heat and heat[0].target %}
+M109 S{{ heat[0].target }}
+{% endif %}
+{% if pause_position.x is not none %}
+{% if 0 in heat and heat[0].target and heat[0].target >= 175 %}
+; still parked, not over the part: 2 mm back in, 6 mm fresh, 1 mm back for the trip
+M83
+G1 E8 F200
+G1 E-1 F1800
+{% endif %}
+G90
+; first over the old spot, then up to the old height
+G1 X{{ pause_position.x }} Y{{ pause_position.y }} F6000
+G1 Z{{ pause_position.z }} F300
+{% if 0 in heat and heat[0].target and heat[0].target >= 175 %}
+M83
+G1 E1 F1800
+{% endif %}
+; the extruder mode and position the print had before
+{% if relative_extruder_requested %}
+M83
+{% else %}
+M82
+{% endif %}
+{% if pause_position.e is not none %}
+G92 E{{ pause_position.e }}
+{% endif %}
+{% if pause_position.f is not none %}
+G1 F{{ pause_position.f }}
+{% endif %}
+{% endif %}
+{% endif %}
+; This position is used up. Marlin's own pause (M600, M125) stores none, and "Resume"
+; on OctoPrint's page would then go to the place of this older pause.
+{% if pause_position.reset %}
+{% set used = pause_position.reset() %}
+{% endif %}

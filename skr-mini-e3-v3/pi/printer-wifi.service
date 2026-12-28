@@ -1,0 +1,49 @@
+[Unit]
+Description=Wi-Fi setup from the printer's touch screen
+Documentation=file:/opt/printer-wifi/README.md
+After=dbus.service NetworkManager.service
+Wants=NetworkManager.service
+# Never give up restarting.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Isolated mode (-I): only the system's own Python packages are used.
+ExecStart=/usr/bin/python3 -I /opt/printer-wifi/printer_wifi.py
+Restart=always
+RestartSec=3
+
+# Holds the note "OctoPrint must be connected again". In RAM, kept over a restart.
+RuntimeDirectory=printer-wifi
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+
+# It runs as root because NetworkManager and the shutdown ask for it,
+# but it gets no more than it needs.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+DevicePolicy=closed
+DeviceAllow=char-ttyAMA rw
+DeviceAllow=char-ttyS rw
+
+# A Wi-Fi password is in memory for a moment: no core dump, no swap file.
+LimitCORE=0
+MemorySwapMax=0
+
+[Install]
+WantedBy=multi-user.target

@@ -46,6 +46,12 @@ The touch screen uses this link to set up Wi-Fi on the Raspberry Pi. It runs bet
 - The Pi only speaks when asked, except for the final state after `JOIN`.
 - `STATE BUSY` answers a `SCAN`, `JOIN` or `FORGET` while a `JOIN` is running, and a `POWEROFF` while OctoPrint is printing.
 - After `BUSY` the Pi must not let OctoPrint start a print, until `FREE` or until 60 s pass without another `BUSY`.
+- A print that OctoPrint starts anyway is refused by the screen with `action:disconnect` over USB. The Pi connects
+  OctoPrint to the printer again after `FREE`, or after 60 s without `BUSY`.
+- `FORGET` is answered with `STATE IDLE`, or `STATE FAIL` if something is left. A failed `SCAN` answers `END 0`.
+- `STATUS` during a `JOIN` answers `STATE JOINING`, and afterwards how it ended. The Pi can also answer `JOINING`
+  while it reconnects by itself; then the screen asks again.
+- A `JOIN` with a wrong length is dropped without an answer, so the screen checks the lengths first.
 - After `STATE BYE` the Pi shuts down.
 - Name: 1 to 32 bytes. Password: 8 to 63 printable ASCII characters, or exactly 64 hex digits. Both sides check this.
 - The password is never sent back, logged or stored in the screen. Both sides clear their copies after use.

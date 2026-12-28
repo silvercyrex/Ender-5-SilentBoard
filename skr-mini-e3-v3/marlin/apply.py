@@ -37,7 +37,7 @@ def main(tree):
     config = os.path.join(tree, 'Marlin', 'Configuration.h')
     mark = '#define E0_DRIVER_TYPE TMC2209'
     assert texts[config].count(mark) == 1
-    texts[config] = texts[config].replace(mark, mark + '\n#define DIAG_JUMPERS_REMOVED // The XST, YST, ZST, E0S and E1S jumpers must be out\n#define PRINTCOUNTER_SYNC')
+    texts[config] = texts[config].replace(mark, mark + '\n#define DIAG_JUMPERS_REMOVED // The DIAG jumpers must be out')
     for path, text in texts.items():
         with open(path, 'w', encoding='utf-8', newline='\n') as f:
             f.write(text)
@@ -49,8 +49,10 @@ def main(tree):
         open(source, 'wb').write(data)
     # The copy must not be inside a git repository: git would skip the files without an error
     env = dict(os.environ, GIT_CEILING_DIRECTORIES=os.path.dirname(os.path.abspath(tree)))
-    subprocess.run(['git', 'apply', '--verbose', patch], cwd=tree, env=env, check=True)
-    print('SKR V1.3 settings and patch applied')
+    done = subprocess.run(['git', 'apply', '--verbose', patch], cwd=tree, env=env, capture_output=True, text=True)
+    if done.returncode or 'Skipped' in done.stderr:
+        sys.exit('marlin.patch does not fit:\n' + done.stderr)
+    print('SKR Mini E3 V3.0 settings and patch applied')
 
 if __name__ == '__main__':
     main(sys.argv[1])

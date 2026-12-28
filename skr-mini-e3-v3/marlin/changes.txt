@@ -1,4 +1,4 @@
-# What is different on the SKR V1.3, compared with Marlin/Configuration.h and Configuration_adv.h.
+# What is different on the SKR Mini E3 V3.0, compared with Marlin/Configuration.h and Configuration_adv.h.
 # Everything not listed here (bed size, limits, probe offset, steps, speeds...) comes from those files.
 #   set NAME VALUE    turn the option on with this value
 #   on  NAME          turn the option on
@@ -6,24 +6,27 @@
 # apply.py stops if an option no longer exists, for example after a Marlin update.
 
 [Configuration.h]
-# Board and ports: port 0 is the "TFT" connector, -1 is USB (Raspberry Pi)
-set MOTHERBOARD BOARD_BTT_SKR_V1_3
-set SERIAL_PORT 0
+# Board and ports: port 2 is the "TFT" connector, -1 is USB (Raspberry Pi)
+set MOTHERBOARD BOARD_BTT_SKR_MINI_E3_V3_0
+set SERIAL_PORT 2
 set SERIAL_PORT_2 -1
-# BTT TMC2209 V1.2, controlled by the firmware (UART)
+# The TMC2209 drivers on the board, controlled by the firmware (UART)
 set X_DRIVER_TYPE TMC2209
 set Y_DRIVER_TYPE TMC2209
 set Z_DRIVER_TYPE TMC2209
 set E0_DRIVER_TYPE TMC2209
-# First guess. FIRST-START.md tells how to test them before the first homing.
+# As in Marlin's own Ender-5 example for this board. FIRST-START.md tells how to test them before the first homing.
 set INVERT_X_DIR true
 set INVERT_Y_DIR true
 set INVERT_Z_DIR true
 set INVERT_E0_DIR true
+# Parking needs a new homing once the motors were off, because somebody may have moved the head
+on  HOME_AFTER_DEACTIVATE
+# On this board the BLTouch can miss when the motor interrupt takes too long (Marlin issue 24351)
+off S_CURVE_ACCELERATION
+set Z_PROBE_FEEDRATE_FAST (3*60)
 # Highest nozzle temperature that can be set is 15 lower: 240, for the PTFE-lined hotend
 set HEATER_0_MAXTEMP 255
-# Save print statistics only after a print. PRINTCOUNTER_SYNC (see apply.py) waits for the last move first
-set PRINTCOUNTER_SAVE_INTERVAL 0
 # The touch screen has its own menus, so the ribbon cable display and its menus are off
 off CR10_STOCKDISPLAY
 off TFT_LINK
@@ -43,17 +46,18 @@ off FAN_SOFT_PWM
 # print stays stuck. marlin.patch turns the bed off after 2 more hours.
 set HOTEND_IDLE_MIN_TRIGGER 100
 set HOTEND_IDLE_BED_TARGET 60
-# A fan for the motor drivers on the HE1 connector
+# FAN1: hotend fan, runs above 50 C. FAN2: fan for the board and its motor drivers
+set E0_AUTO_FAN_PIN FAN1_PIN
 on  USE_CONTROLLER_FAN
-set CONTROLLER_FAN_PIN P2_04
+set CONTROLLER_FAN_PIN FAN2_PIN
 on  CONTROLLER_FAN_IGNORE_Z
+# For the BLTouch, see S_CURVE_ACCELERATION
+off ADAPTIVE_STEP_SMOOTHING
 # Quiet mode on the extruder driver can lose steps with Linear Advance
 off STEALTHCHOP_E
 # M122 checks the drivers
 on  TMC_DEBUG
 # The Pi and the screen both send commands
-set RX_BUFFER_SIZE 1024
-set TX_BUFFER_SIZE 256
 set BUFSIZE 16
 # What the touch screen needs
 on  AUTO_REPORT_POSITION
@@ -62,9 +66,11 @@ on  M114_DETAIL
 on  REPORT_FAN_CHANGE
 on  M73_REPORT
 set SERIAL_FLOAT_PRECISION 4
-# The SKR's own card slot, never offered to the Pi as a USB drive
+# The board's own card slot, never offered to the Pi as a USB drive
 set SDCARD_CONNECTION ONBOARD
 on  NO_SD_HOST_DRIVE
+# M495 shakes the head, so that a sensor on the Pi can measure the input shaping values
+on  RESONANCE_TEST
 # Menus and displays that only exist on the ribbon cable display
 off SD_REPRINT_LAST_SELECTED_FILE
 off HOST_START_MENU_ITEM

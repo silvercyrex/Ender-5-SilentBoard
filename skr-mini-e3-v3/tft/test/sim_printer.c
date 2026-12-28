@@ -1,0 +1,286 @@
+// Simulated Marlin, OctoPrint and Wi-Fi service. Only what the tests need
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "sim.h"
+#include "os_timer.h"
+
+#define NOW os_counter.ms
+
+SIM_MARLIN marlin;
+SIM_PI pi;
+bool octoAlive = true, octoPrinting = false, octoOnline = true;
+
+typedef struct { char line[128]; int port; } JOB;
+static JOB queue[64]; static int qCount = 0;
+static char rx[2][256]; static int rxLen[2];
+static char * mlog, * ulog;
+static bool busy, waitNozzle, waitBed; static uint32_t busyUntil, lastBusyMsg, lastExtrude;
+static int tempReport, posReport; static uint32_t lastTemp, lastPos;
+static double feed = 1500;
+static char octoLines[40][64]; static int octoLineCount = 0, octoLine = 0;
+static int octoStep = 0; int octoFeed = 6000; static uint32_t octoCancelAt = 0;
+
+static void tft(const char * s) { portRaw(0, s, strlen(s)); }
+const char * marlinLog(void) { return mlog; }
+void marlinLogClear(void) { mlog[0] = 0; }
+const char * usbLog(void) { return ulog; }
+void usbLogClear(void) { ulog[0] = 0; }
+int marlinHostBacklog(void) { int n = 0; for (int i = 0; i < qCount; i++) n += queue[i].port == 2; return n; }
+int marlinCount(const char * t) { int n = 0; for (const char * p = mlog; (p = strstr(p, t)); p++) n++; return n; }
+bool marlinSaw(const char * t) { return marlinCount(t) > 0; }
+
+void marlinReset(void)
+{
+  mlog = calloc(1, 1 << 22); ulog = calloc(1, 1 << 20);
+  memset(&marlin, 0, sizeof marlin);
+  marlin.alive = true; marlin.nozzle = marlin.bed = 25; marlin.motorTimeout = 120; marlin.lowZ = 999;
+}
+
+static void octoScript(const char * const * lines, int count)
+{
+  octoLine = octoLineCount = 0;
+  for (int i = 0; i < count; i++) strcpy(octoLines[octoLineCount++], lines[i]);
+}
+
+void octoStart(const char * const * lines, int count)
+{
+  static const char * const start[] = {"M118 P1 A1 action:print_start", "M84 S14400"};  // pi/octoprint/scripts/beforePrintStarted
+  octoScript(start, 2);
+  for (int i = 0; i < count; i++) strcpy(octoLines[octoLineCount++], lines[i]);
+  octoPrinting = true;
+}
+
+static void toUsb(const char * s)
+{
+  strcat(ulog, s);
+  if (!octoAlive || !octoOnline) return;
+  if (strstr(s, "//action:disconnect")) { octoOnline = octoPrinting = false; octoLineCount = 0; }  // no cancel script
+  if (strstr(s, "//action:notification remote cancel") || strstr(s, "//action:cancel"))
+    if (octoPrinting) { octoPrinting = false; octoLineCount = 0; octoCancelAt = NOW + 200; }
+}
+
+static void addJob(const char * line, int port)
+{
+  if (qCount == 64) { printf("FAIL Marlin queue overflow\n"); exit(1); }
+  strncpy(queue[qCount].line, line, 127); queue[qCount++].port = port;
+}
+void marlinFromHost(const char * line) { addJob(line, 2); }
+
+void marlinByte(char c)
+{
+  if (c != '\n') { if (rxLen[0] < 255) rx[0][rxLen[0]++] = c; return; }
+  rx[0][rxLen[0]] = 0; rxLen[0] = 0;
+  if (!marlin.alive) return;
+  if (!strncmp(rx[0], "@W", 2)) { printf("FAIL Wi-Fi line reached Marlin\n"); exit(1); }
+  if (!strncmp(rx[0], "M108", 4)) waitNozzle = waitBed = false;   // emergency parser
+  if (!strncmp(rx[0], "M112", 4)) marlin.killed = true;
+  addJob(rx[0], 1);
+}
+
+static float val(const char * l, char k, float d) { const char * p = strchr(l + 1, k); return p ? atof(p + 1) : d; }
+static bool has(const char * l, char k) { return strchr(l + 1, k) != NULL; }
+
+static void tempLine(char * s, const char * pre)
+{
+  sprintf(s, "%sT:%.2f /%.2f B:%.2f /%.2f @:0 B@:0\n", pre, marlin.nozzle, marlin.nozzleTarget, marlin.bed, marlin.bedTarget);
+}
+static void posLine(char * s) { sprintf(s, "X:%.2f Y:%.2f Z:%.2f E:%.2f Count X:0 Y:0 Z:0\n", marlin.pos[0], marlin.pos[1], marlin.pos[2], marlin.pos[3]); }
+
+static void run(JOB * j)
+{
+  const char * l = j->line; char s[256]; int n = atoi(l + 1);
+  bool okSent = false;
+  if (j->port == 1) sprintf(mlog + strlen(mlog), "%u %.0f %s\n", NOW, marlin.nozzle, l);
+
+  if (*l == 'G' && n <= 1)
+  {
+    float to[4]; double d = 0; const char * k = "XYZE";
+    for (int i = 0; i < 4; i++)
+    {
+      bool rel = (i == 3) ? marlin.relativeE : marlin.relative;
+      to[i] = has(l, k[i]) ? val(l, k[i], 0) + (rel ? marlin.pos[i] : 0) : marlin.pos[i];
+      d += (to[i] - marlin.pos[i]) * (to[i] - marlin.pos[i]);
+      if (i == 3 && to[i] != marlin.pos[i])
+      {
+        marlin.maxPush = fmaxf(marlin.maxPush, fabsf(to[i] - marlin.pos[i]));
+        lastExtrude = NOW;
+        if (marlin.nozzle < 170 && j->port == 1) { printf("FAIL cold extrusion: %s at %.0f\n", l, marlin.nozzle); }
+      }
+      if (i == 2 && to[i] != marlin.pos[i]) marlin.lowZ = fminf(marlin.lowZ, to[i]);
+      marlin.pos[i] = to[i];
+    }
+    if (has(l, 'F')) feed = val(l, 'F', feed);
+    busyUntil = NOW + (uint32_t) (sqrt(d) / (feed / 60) * 1000);
+  }
+  else if (*l == 'G' && n == 28 && has(l, 'X')) { marlin.pos[0] = 240; marlin.pos[1] = 230; marlin.pos[2] += 5; busyUntil = NOW + 5000; }
+  else if (*l == 'G' && n == 28) { marlin.homed = true; marlin.pos[0] = 128; marlin.pos[1] = 115; marlin.pos[2] = 10; busyUntil = NOW + 5000; }
+  else if (*l == 'G' && n == 29) busyUntil = NOW + 60000;
+  else if (*l == 'G' && n == 27) { if (marlin.homed) { marlin.pos[0] = 26; marlin.pos[1] = 220; marlin.pos[2] += 20; busyUntil = NOW + 2000; } else tft("echo:Home XYZ first\n"); }
+  else if (*l == 'G' && n == 90) marlin.relative = marlin.relativeE = false;
+  else if (*l == 'G' && n == 91) marlin.relative = marlin.relativeE = true;
+  else if (*l == 'G' && n == 92) { if (has(l, 'E')) marlin.pos[3] = val(l, 'E', 0); }
+  else if (*l == 'M') switch (n)
+  {
+    case 82: marlin.relativeE = false; break;
+    case 83: marlin.relativeE = true; break;
+    case 84: if (has(l, 'S')) marlin.motorTimeout = val(l, 'S', 0); if (has(l, 'X')) marlin.motorsOff = true; break;
+    case 106: marlin.fan = val(l, 'S', 255); break;
+    case 107: marlin.fan = 0; break;
+    case 104: marlin.nozzleTarget = val(l, 'S', 0); break;
+    case 140: marlin.bedTarget = val(l, 'S', 0); break;
+    case 109: marlin.nozzleTarget = val(l, 'S', 0); waitNozzle = true; break;
+    case 190: marlin.bedTarget = val(l, 'S', 0); waitBed = true; break;
+    case 105: tempLine(s, "ok "); if (j->port == 1) tft(s); okSent = true; break;
+    case 114: posLine(s); if (j->port == 1) tft(s); break;
+    case 154: posReport = val(l, 'S', 0); break;
+    case 155: tempReport = val(l, 'S', 0); break;
+    case 115:
+      if (j->port == 1)
+        tft("FIRMWARE_NAME:Marlin 2.1.3 (test) SOURCE_CODE_URL:github.com/MarlinFirmware/Marlin PROTOCOL_VERSION:1.0 MACHINE_TYPE:Ender 5 EXTRUDER_COUNT:1 UUID:0\n"
+            "Cap:EEPROM:1\nCap:AUTOREPORT_POS:1\nCap:AUTOREPORT_TEMP:1\nCap:AUTOLEVEL:1\nCap:Z_PROBE:1\nCap:LEVELING_DATA:1\nCap:BUILD_PERCENT:1\n"
+            "Cap:EMERGENCY_PARSER:1\nCap:HOST_ACTION_COMMANDS:1\nCap:PROMPT_SUPPORT:1\nCap:SDCARD:0\n");
+      break;
+    case 118:
+    {
+      const char * p = l + 5; int port = 1; bool a = false;
+      while ((p[0] == 'A' || p[0] == 'P') && p[1] >= '0' && p[1] <= '9') { if (*p == 'P') port = p[1] - '0'; else a = true; p += 2; while (*p == ' ') p++; }
+      sprintf(s, "%s%s\n", a ? "//" : "", p);
+      if (port < 2) tft(s);
+      if (port != 1) toUsb(s);
+      break;
+    }
+  }
+  if (!okSent && j->port == 1 && !waitNozzle && !waitBed) tft("ok\n");
+  if (waitNozzle || waitBed) { busy = true; marlin.blockedByOwnWait = j->port == 1; }
+}
+
+void marlinTick(void)
+{
+  if (!marlin.alive || marlin.killed) return;
+
+  if (NOW % 100 == 0)
+  {
+    float * t[2] = {&marlin.nozzle, &marlin.bed}; float g[2] = {marlin.nozzleTarget, marlin.bedTarget};
+    for (int i = 0; i < 2; i++)
+    {
+      float want = g[i] < 25 ? 25 : g[i];
+      if (*t[i] < want) *t[i] = fminf(want, *t[i] + (i ? .1f : .3f)); else *t[i] = fmaxf(want, *t[i] - (i ? .03f : .1f));
+    }
+  }
+
+  // heaters off after 10 minutes without filament movement
+  if (marlin.nozzle < 100 || busy) lastExtrude = NOW;
+  if (NOW - lastExtrude >= 600000) { marlin.nozzleTarget = marlin.bedTarget = 0; lastExtrude = NOW; }
+
+  char s[256];
+  if (tempReport && NOW - lastTemp >= (uint32_t) tempReport * 1000) { lastTemp = NOW; tempLine(s, ""); tft(s); }
+  if (posReport && NOW - lastPos >= (uint32_t) posReport * 1000) { lastPos = NOW; posLine(s); tft(s); }
+
+  if (octoCancelAt && NOW >= octoCancelAt)
+  {
+    static const char * const cancel[] = {"M118 P0 A1 action:cancel", "M104 S0", "M140 S0", "M83", "G1 E-2 F1800", "G27 P2", "M107", "M84 S120", "M84 X Y E"};  // plugin, afterPrintCancelled
+    octoCancelAt = 0;
+    octoScript(cancel, 9);
+  }
+  if (octoAlive && octoOnline && octoLine < octoLineCount)
+  {
+    if (marlinHostBacklog() == 0) marlinFromHost(octoLines[octoLine++]);
+  }
+  else if (octoAlive && octoOnline && octoPrinting && marlinHostBacklog() < 3)
+  {
+    sprintf(s, "G1 X%d Y%d E%.2f F%d", 60 + octoStep % 2 * 10, 60 + octoStep / 2 % 2 * 10, marlin.pos[3] + 1, octoFeed);
+    octoStep++; marlinFromHost(s);
+  }
+
+  if (busy)
+  {
+    if (NOW - lastBusyMsg >= 2000) { lastBusyMsg = NOW; tft("echo:busy: processing\n"); }
+    if (waitNozzle && marlin.nozzle >= marlin.nozzleTarget - 1) waitNozzle = false;
+    if (waitBed && marlin.bed >= marlin.bedTarget - 1) waitBed = false;
+    if (waitNozzle || waitBed) return;
+    busy = false;
+    if (marlin.blockedByOwnWait) tft("ok\n");
+  }
+  if (NOW < busyUntil)
+  {
+    if (NOW - lastBusyMsg >= 2000) { lastBusyMsg = NOW; tft("echo:busy: processing\n"); }
+    return;
+  }
+  if (qCount) { JOB j = queue[0]; memmove(queue, queue + 1, --qCount * sizeof(JOB)); run(&j); }
+}
+
+//
+// Wi-Fi service
+//
+
+typedef struct { uint32_t at; char text[128]; } ANSWER;
+bool piNoise = false;  // damages the next line from the Pi
+static ANSWER answers[64]; static int aCount; static uint32_t joinEnd = 0;
+
+static void later(uint32_t ms, const char * text) { answers[aCount].at = NOW + ms; strcpy(answers[aCount++].text, text); }
+
+void piRaw(const char * b, int n) { portRaw(2, b, n); }
+void piSend(const char * body)
+{
+  char s[256]; unsigned char x = 0;
+  sprintf(s, "@W %s", body);
+  for (char * p = s; *p; p++) x ^= *p;
+  sprintf(s + strlen(s), "*%02X\n", x);
+  piRaw(s, strlen(s));
+}
+
+static void stateAnswer(uint32_t ms)
+{
+  if (NOW + ms < joinEnd) { later(ms, "STATE JOINING"); return; }
+  char s[64]; sprintf(s, "STATE %s", pi.state); later(ms, s);
+  if (!strcmp(pi.state, "OK")) { later(ms + 5, "SSID 486F6D65204E6574"); later(ms + 10, "IP 192.168.178.23"); later(ms + 15, "NAME ender5.local"); }
+}
+
+void piByte(char c)
+{
+  if (c != '\n') { if (rxLen[1] < 255) rx[1][rxLen[1]++] = c; return; }
+  char * l = rx[1]; l[rxLen[1]] = 0; int len = rxLen[1]; rxLen[1] = 0;
+  unsigned char x = 0; char sum[4];
+  if (len + 1 > 220) { printf("FAIL line to the Pi is too long\n"); exit(1); }
+  for (int i = 0; i < len - 3; i++) x ^= l[i];
+  sprintf(sum, "*%02X", x);
+  if (strncmp(l, "@W ", 3) || strcmp(l + len - 3, sum)) { printf("FAIL bad line to the Pi: %s\n", l); exit(1); }
+  if (!pi.alive) return;
+  l += 3; l[len - 6] = 0;
+
+  if (!strcmp(l, "HELLO 1")) later(50, "HELLO 1 PI");
+  else if (!strcmp(l, "STATUS")) stateAnswer(50);
+  else if (!strcmp(l, "SCAN"))
+  {
+    static const char * const names[] = {"486F6D65204E6574", "467269747A21426F782037353930", "43616665", "4C6F6E67657374204E6574776F726B204E616D65205468617420466974732121",
+                                         "4F6C64576570", "C3BC6265726E65747A", "4E6574203037", "4E6574203038", "4E6574203039", "4E6574203130"};
+    for (int i = 0; i < pi.apCount && i < 10; i++)
+    {
+      char s[128]; sprintf(s, "AP %d %d %d %s", i, 95 - i * 10, i == 2 ? 0 : i == 4 ? 2 : 1, names[i]); later(3000 + i * 20, s);
+    }
+    char s[20]; sprintf(s, "END %d", pi.apCount); later(3000 + pi.apCount * 20, s);
+  }
+  else if (!strncmp(l, "JOIN ", 5))
+  {
+    char s[64]; later(20, "STATE JOINING"); joinEnd = NOW + pi.joinTime; sprintf(s, "STATE %s", pi.joinResult);
+    if (!strcmp(pi.joinResult, "OK")) { pi.state = "OK"; stateAnswer(pi.joinTime); } else later(pi.joinTime, s);
+  }
+  else if (!strcmp(l, "FORGET")) { pi.state = "IDLE"; later(500, "STATE IDLE"); }
+  else if (!strcmp(l, "POWEROFF")) { if (pi.printing) later(50, "STATE BUSY"); else { later(100, "STATE BYE"); } }
+}
+
+void piTick(void)
+{
+  for (int i = 0; i < aCount; i++)
+    if (NOW >= answers[i].at)
+    {
+      char t[128]; strcpy(t, answers[i].text);
+      memmove(answers + i, answers + i + 1, (--aCount - i) * sizeof(ANSWER));
+      if (pi.alive && piNoise) { piNoise = false; piRaw("x", 1); }
+      if (pi.alive) piSend(t);
+      if (!strcmp(t, "STATE BYE")) pi.alive = false;
+      i--;
+    }
+}

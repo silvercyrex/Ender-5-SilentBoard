@@ -1,0 +1,16 @@
+; Ender 5 pause: pull the filament back, move the bed down, park at the back left.
+; G27 P2 is Marlin's park command: Z + 20 mm (never past 300), then X26 Y220.
+; It refuses to move if the printer has not been homed since its motors were off.
+; Do not set the motor time-out here. If Stop comes right after Pause, OctoPrint runs
+; this script behind afterPrintCancelled. beforePrintStarted has set it already.
+; Without a position from the printer we could not come back, so stay there.
+{% if pause_position.x is not none %}
+{% if 0 in last_temperature and last_temperature[0].actual and last_temperature[0].actual >= 175 %}
+M83
+G1 E-2 F1800
+{% if not relative_extruder_requested %}
+M82
+{% endif %}
+{% endif %}
+G27 P2
+{% endif %}
