@@ -6,6 +6,8 @@
 # apply.py stops if an option no longer exists, for example after a Marlin update.
 
 [Configuration.h]
+# Name of the printer with its board. The screen writes it into a copy of the settings and sees from it if a copy is of another board
+set CUSTOM_MACHINE_NAME "Ender-5 SKR V1.3"
 # Board and ports: port 0 is the "TFT" connector, -1 is USB (Raspberry Pi)
 set MOTHERBOARD BOARD_BTT_SKR_V1_3
 set SERIAL_PORT 0
@@ -20,6 +22,10 @@ set INVERT_X_DIR true
 set INVERT_Y_DIR true
 set INVERT_Z_DIR true
 set INVERT_E0_DIR true
+# Parking needs a new homing once the motors were off, because somebody may have moved the head
+on  HOME_AFTER_DEACTIVATE
+# M210: homing speed, from the touch screen
+on  EDITABLE_HOMING_FEEDRATE
 # Highest nozzle temperature that can be set is 15 lower: 240, for the PTFE-lined hotend
 set HEATER_0_MAXTEMP 255
 # Save print statistics only after a print. PRINTCOUNTER_SYNC (see apply.py) waits for the last move first
@@ -43,10 +49,14 @@ off FAN_SOFT_PWM
 # print stays stuck. marlin.patch turns the bed off after 2 more hours.
 set HOTEND_IDLE_MIN_TRIGGER 100
 set HOTEND_IDLE_BED_TARGET 60
+# The hotend fan is on the fan header that always runs, so E0_AUTO_FAN_PIN stays off: the board has only one
+# more output that can be switched, HE1.
 # A fan for the motor drivers on the HE1 connector
 on  USE_CONTROLLER_FAN
 set CONTROLLER_FAN_PIN P2_04
 on  CONTROLLER_FAN_IGNORE_Z
+# M710: speed of that fan, from the touch screen
+on  CONTROLLER_FAN_EDITABLE
 # Quiet mode on the extruder driver can lose steps with Linear Advance
 off STEALTHCHOP_E
 # M122 checks the drivers
@@ -61,10 +71,14 @@ on  M115_GEOMETRY_REPORT
 on  M114_DETAIL
 on  REPORT_FAN_CHANGE
 on  M73_REPORT
+# Also for a print from the Pi, not only for one from the card
+off M73_REPORT_SD_ONLY
 set SERIAL_FLOAT_PRECISION 4
 # The SKR's own card slot, never offered to the Pi as a USB drive
 set SDCARD_CONNECTION ONBOARD
 on  NO_SD_HOST_DRIVE
+# M495 shakes the head, so that a sensor on the Pi can measure the input shaping values
+on  RESONANCE_TEST
 # Menus and displays that only exist on the ribbon cable display
 off SD_REPRINT_LAST_SELECTED_FILE
 off HOST_START_MENU_ITEM

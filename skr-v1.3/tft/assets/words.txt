@@ -1,0 +1,51 @@
+# Long texts of the pages. They are in ui.bin, not in the program: 60 bytes of space for each. NAME|text, used as uiWord(W_NAME).
+# At most 127 bytes. Run make_ui.py after a change. Not in here: titles and buttons, whatever tells what is dangerous (heat, switch,
+# faults, Stop), and what a screen without ui.bin has to say. Without ui.bin these texts are empty.
+
+# Wi-Fi
+WIFI_STOPPED|The Wi-Fi part starts again when the printer is switched off and on.
+WIFI_STARTING|This takes about 2 minutes.
+WIFI_SILENT|The Wi-Fi part does not answer. You can print from a USB stick.
+WIFI_SEARCH|This takes a few seconds.
+WIFI_FAILED|The search has failed.
+WIFI_NOTHING|
+WIFI_NOWHERE|The printer is in no Wi-Fi now.
+WIFI_ADDRESS|The address of the printer comes in a moment.
+WIFI_JOIN|This can take half a minute.
+WIFI_BADPASS|Big and small letters are not the same.
+WIFI_NOTFOUND|This network was not found. Is it too far away?
+WIFI_NOADDR|The Wi-Fi router gives no address. Switch the router off and on.
+WIFI_BUSY|It is still busy with the last try. Wait a minute.
+WIFI_WRONG|That did not work. Try it again.
+WIFI_NONE|No network was found. Is your Wi-Fi router switched on?
+WIFI_PHONE|Put the phone on the same Wi-Fi, then scan this.
+WIFI_RETYPE|If the password is wrong, you can type it again.
+WIFI_KIND|The printer cannot use this kind of Wi-Fi. Please choose another one.
+
+# Vibration test. The first ones are in the order of SHAPE_CODE (WiFiLink.h)
+VIB_NOPLUGIN|OctoPrint lacks the plugin for this test. Run the installer on the Raspberry Pi again.
+VIB_NOOCTO|OctoPrint is not ready. Wait 2 minutes. If this stays, switch the printer off and on.
+VIB_NOPRINTER|The Raspberry Pi does not reach the printer. Check the USB cable, then switch the printer off and on.
+VIB_NOSENSOR|The sensor on the head is silent. Switch the printer off and check the sensor's cable and plug.
+VIB_HOT|The printer is still hot. Wait until it is cold, then try again.
+VIB_PRINTING|A print is running. Wait until it has ended, then try again.
+VIB_UNCLEAR|The result is not clear. Check that belts, head and sensor are tight, then try again.
+VIB_LOST|The sensor's data had gaps. Check its cable, close OctoPrint's web page, then try again.
+VIB_PRINTER|The printer reported a problem. Switch it off and on, then try again.
+VIB_INTERNAL|Something went wrong. Try again. If it happens again, switch the printer off and on.
+VIB_WAIT|One moment, please.
+VIB_STARTING|The Wi-Fi part is starting, please wait.
+VIB_SILENT|The Wi-Fi part does not answer. It measures the vibrations, so the test is not possible now.
+VIB_OLD|The program on the Raspberry Pi is too old for this test. Run the new installer on it.
+VIB_WHY|The head shakes, and a sensor on it feels how the printer swings. Then corners print cleaner.
+VIB_GOOD|Corners print cleaner from now on.
+VIB_UNSURE|The check before a print is often unsure here.
+VIB_STOPPED|Nothing was changed.
+VIB_LATE|It was almost done, so the printer may have new values. Please do the test again.
+VIB_NOSTART|The test did not begin. Try it again.
+VIB_RESTARTED|The Wi-Fi part has restarted, so the test was ended. Wait 2 minutes, then try again.
+VIB_ENDED|The Wi-Fi part does not answer, so the test was ended. Switch the printer off and on, then try again.
+HAND_NOT|The printer can calm 20 to 100 Hz.
+HAND_UNKNOWN|The program of this printer does not have this test.
+HAND_PRESS|Press when it shakes and hums most.
+HAND_AGAIN|Press again if it gets worse.

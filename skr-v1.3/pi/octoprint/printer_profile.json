@@ -1,0 +1,20 @@
+{
+  "profile": {
+    "name": "Ender 5 with SKR V1.3",
+    "model": "Ender 5",
+    "volume": {
+      "formFactor": "rectangular",
+      "origin": "lowerleft",
+      "width": 240,
+      "depth": 230,
+      "height": 300
+    },
+    "heatedBed": true,
+    "heatedChamber": false,
+    "extruder": {
+      "count": 1,
+      "nozzleDiameter": 0.4,
+      "offsets": [{"x": 0.0, "y": 0.0}]
+    }
+  }
+}

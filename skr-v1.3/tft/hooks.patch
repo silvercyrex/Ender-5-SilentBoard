@@ -1,0 +1,5138 @@
+diff --git a/TFT/src/User/API/Gcode/gcode.c b/TFT/src/User/API/Gcode/gcode.c
+index ba51edd..e41d82e 100644
+--- a/TFT/src/User/API/Gcode/gcode.c
++++ b/TFT/src/User/API/Gcode/gcode.c
+@@ -1,6 +1,5 @@
+ #include "gcode.h"
+ #include "includes.h"
+-#include "RRFStatusControl.h"
+ 
+ REQUEST_COMMAND_INFO requestCommandInfo = {0};
+ 
+@@ -109,219 +108,4 @@ void detectAdvancedOk(void)
+   SET_BIT_VALUE(infoSettings.general_settings, INDEX_ADVANCED_OK, advanced_ok);  // restore the configured ADVANCED_OK feature status
+ }
+ 
+-/**
+- * Send M21 command and wait for response
+- *
+- * SENDING: M21
+- * echo:SD card ok
+- * echo:No SD card
+- */
+-bool request_M21(void)
+-{
+-  resetRequestCommandInfo("SD card ",             // the magic to identify the start
+-                          "ok",                   // the magic to identify the stop
+-                          "No SD card",           // the first magic to identify the error response
+-                          "SD init fail",         // the second error magic
+-                          "volume.init failed");  // the third error magic
+-
+-  mustStoreCmd((infoMachineSettings.multiVolume == ENABLED) ? ((infoFile.onboardSource == BOARD_SD) ? "M21 S\n" : "M21 U\n") : "M21\n");
+-
+-  waitForResponse();  // wait for response
+-
+-  clearRequestCommandInfo();
+-
+-  // check reponse
+-  return !requestCommandInfo.inError;
+-}
+-
+-char * request_M20(void)
+-{
+-  resetRequestCommandInfo("Begin file list",  // the magic to identify the start
+-                          "End file list",    // the magic to identify the stop
+-                          "Error",            // the first magic to identify the error response
+-                          NULL,               // the second error magic
+-                          NULL);              // the third error magic
+-
+-  if (infoMachineSettings.longFilename == ENABLED)  // if long filename is supported
+-    mustStoreCmd("M20 L\n");  // L option is supported since Marlin 2.0.9
+-  else
+-    mustStoreCmd("M20\n");
+-
+-  waitForResponse();  // wait for response
+-
+-  //clearRequestCommandInfo();  // shall be call after copying the buffer
+-  return requestCommandInfo.cmd_rev_buf;
+-}
+-
+-/**
+- * M33 retrieve long filename from short filename
+- *
+- * SENDING: M33 miscel~1/armchair/armcha~1.gco
+- * /Miscellaneous/Armchair/Armchair.gcode
+- */
+-char * request_M33(const char * filename)
+-{
+-  resetRequestCommandInfo("/",                   // the magic to identify the start
+-                          "ok",                  // the magic to identify the stop
+-                          "Cannot open subdir",  // the first magic to identify the error response
+-                          NULL,                  // the second error magic
+-                          NULL);                 // the third error magic
+-
+-  if (filename[0] != '/')
+-    mustStoreCmd("M33 /%s\n", filename);  // append '/' to short file path
+-  else
+-    mustStoreCmd("M33 %s\n", filename);
+-
+-  waitForResponse();  // wait for response
+-
+-  //clearRequestCommandInfo();  // shall be call after copying the buffer
+-  return requestCommandInfo.cmd_rev_buf;
+-}
+-
+-/**
+- * Select the file to print
+- *
+- * SENDING: M23 YEST~1/TEST2/PI3MK2~5.GCO
+- * echo:Now fresh file: YEST~1/TEST2/PI3MK2~5.GCO
+- * File opened: PI3MK2~5.GCO Size: 11081207
+- * File selected
+- *
+- * File information in RepRapFirmware
+- *
+- * SENDING: M36 3DBenchy.gcode
+- * echo: {"err":0,"size":2758088,"lastModified":"2020-10-20T17:12:18","height":49.00,"firstLayerHeight":0.20,"layerHeight":0.20,"printTime":6173,"filament":[4065.3],"generatedBy":"SuperSlicer 2.2.53 on 2020-10-20 at 15:12:18 UTC"}
+- */
+-long request_M23_M36(const char * filename)
+-{
+-  long size = 0;  // initialize to 0 in case of error
+-  const char * sizeTag;
+-  char * strPtr;
+-
+-  if (infoMachineSettings.firmwareType != FW_REPRAPFW)  // all other firmwares except RepRap firmware
+-  {
+-    resetRequestCommandInfo("File opened",    // the magic to identify the start
+-                            "File selected",  // the magic to identify the stop
+-                            "open failed",    // the first magic to identify the error response
+-                            NULL,             // the second error magic
+-                            NULL);            // the third error magic
+-
+-    // skip source and first "/" character (e.g. "oMD:/sub_dir/cap2.gcode" -> "sub_dir/cap2.gcode")
+-    mustStoreCmd("M23 %s\n", filename + strlen(getFS()) + 1);
+-
+-    sizeTag = "Size:";
+-  }
+-  else  // RepRap firmware
+-  {
+-    resetRequestCommandInfo("{\"err\"",  // the magic to identify the start
+-                            "}",         // the magic to identify the stop
+-                            "Error:",    // the first magic to identify the error response
+-                            NULL,        // the second error magic
+-                            NULL);       // the third error magic
+-
+-    mustStoreCmd("M36 /%s\n", filename);
+-
+-    sizeTag = "size\":";  // RepRap firmware reports size JSON
+-  }
+-
+-  waitForResponse();  // wait for response
+-
+-  if (requestCommandInfo.inError)
+-  {
+-    clearRequestCommandInfo();
+-
+-    return size;
+-  }
+-
+-  if (infoMachineSettings.firmwareType == FW_REPRAPFW)
+-    mustStoreCmd("M23 /%s\n", filename);  // send M23 for RepRap firmware
+-
+-  // find file size and report it
+-  strPtr = strstr(requestCommandInfo.cmd_rev_buf, sizeTag);
+-
+-  if (strPtr != NULL)
+-    size = strtol(strPtr + strlen(sizeTag), NULL, 10);
+-
+-  clearRequestCommandInfo();
+-
+-  return size;
+-}
+-
+-/**
+- * Start or resume print
+- */
+-void request_M24(int pos)
+-{
+-  if (pos == 0)
+-    mustStoreCmd("M24\n");
+-  else
+-    mustStoreCmd("M24 S%d\n", pos);
+-}
+-
+-/**
+- * Pause print
+- */
+-void request_M25(void)
+-{
+-  mustStoreCmd("M25 P1\n");
+-}
+-
+-/**
+- * @brief Print status (start auto report)
+- * @param seconds: Pass 0 to disable auto report. Pass delay in seconds
+- *                 for auto query if available in marlin.
+- *
+- * ->  SD printing byte 123/12345
+- * ->  Not SD printing
+- */
+-void request_M27(uint8_t seconds)
+-{
+-  if (infoMachineSettings.autoReportSDStatus == 1)
+-    mustStoreCmd("M27 S%d\n", seconds);
+-}
+-
+-/**
+- * Park Head / Pause Print
+- */
+-void request_M125(void)
+-{
+-  mustStoreCmd("M125 P1\n");
+-}
+-
+-/**
+- * Stop or Unconditional stop in RepRap firmware
+- */
+-void request_M0(void)
+-{
+-  mustStoreCmd("M0\n");
+-}
+-
+-void request_M98(const char * filename)
+-{
+-  CMD command;
+-
+-  snprintf(command, CMD_MAX_SIZE, "M98 P/%s\n", filename);
+-  rrfStatusSetMacroBusy();
+-
+-  mustStoreCmd(command);
+-
+-  // prevent a race condition when rrfStatusQuery returns !busy before executing the macro
+-  TASK_LOOP_WHILE(isEnqueuedCmd(command));
+-
+-  rrfStatusQueryFast();
+-
+-  // wait for macro to complete
+-  TASK_LOOP_WHILE(rrfStatusIsBusy());
+-
+-  rrfStatusQueryNormal();
+-}
+-
+-// nextdir path must start with "macros" or "gcodes"
+-void request_M20_rrf(const char * nextdir, bool with_ts, FP_STREAM_HANDLER handler)
+-{
+-  resetRequestCommandInfo("{", "}", "Error:", NULL, NULL);
+-  requestCommandInfo.stream_handler = handler;
+-
+-  mustStoreCmd("M20 S%d P\"/%s\"\n", with_ts ? 3 : 2, nextdir);
+-
+-  waitForResponse();  // wait for response
+-}
++// the files on the card of the printer go through uiListen(), see PageSystem.c. Nothing is printed from it
+diff --git a/TFT/src/User/API/HW_Init.c b/TFT/src/User/API/HW_Init.c
+index ceefad1..469331d 100644
+--- a/TFT/src/User/API/HW_Init.c
++++ b/TFT/src/User/API/HW_Init.c
+@@ -1,5 +1,6 @@
+ #include "HW_Init.h"
+ #include "includes.h"
++#include "ui_glue.h"
+ 
+ #ifdef I2C_EEPROM  // added I2C_EEPROM support for MKS_TFT35_V1_0
+   #include "i2c_eeprom.h"
+@@ -74,8 +75,7 @@ void HW_Init(void)
+   #endif
+ 
+   LCD_RefreshDirection(infoSettings.rotated_ui);  // refresh display direction after reading settings
+-  scanUpdates();                                  // scan icon, fonts and config files
+-  checkflashSign();                               // check font/icon/config signature in SPI flash for update
++  uiStart();                                      // pictures, settings file and signs
+   initMachineSettings();                          // load default machine settings
+ 
+   #if !defined(MKS_TFT)
+@@ -83,14 +83,6 @@ void HW_Init(void)
+     SD_DeInit();
+   #endif
+ 
+-  #ifdef PS_ON_PIN
+-    PS_ON_Init();
+-  #endif
+-
+-  #ifdef FIL_RUNOUT_PIN
+-    FIL_Runout_Init();
+-  #endif
+-
+   #ifdef BUZZER_PIN
+     Buzzer_Config();
+   #endif
+@@ -101,12 +93,7 @@ void HW_Init(void)
+   #endif
+ 
+   #if LCD_ENCODER_SUPPORT
+-    LCD_Enc_Init();
+-  #endif
+-
+-  #if ENC_ACTIVE_SIGNAL
+-    if (infoSettings.marlin_type == LCD12864)
+-      LCD_Enc_InitActiveSignal();
++    uiKnobInit();
+   #endif
+ 
+   if (readIsTSCExist() == false)  // read settings parameter
+@@ -122,58 +109,5 @@ void HW_Init(void)
+ 
+   LCD_SET_BRIGHTNESS(lcd_brightness[infoSettings.lcd_brightness]);
+ 
+-  LED_SetColor(&infoSettings.led_color, false);  // set (neopixel) LED light current color to configured color
+-
+-  Mode_Switch();
+-}
+-
+-void HW_InitMode(uint8_t mode)
+-{
+-  if (mode == MODE_SERIAL_TSC)
+-  {
+-    Serial_Init(ALL_PORTS);  // enable serial comm in Touch mode
+-
+-    #ifdef BUZZER_PIN  // enable buzzer in Touch mode
+-      Buzzer_Config();
+-    #endif
+-
+-    #if KNOB_LED_COLOR_PIN  // enable knob LED only in Touch mode
+-      #ifndef KEEP_KNOB_LED_COLOR_MARLIN_MODE  // set last saved color after initialization
+-        knob_LED_Init();
+-        Knob_LED_SetColor(led_colors[infoSettings.knob_led_color], infoSettings.neopixel_pixels);
+-      #endif
+-    #endif
+-
+-    #if ENC_ACTIVE_SIGNAL  // set encoder inactive signal if Touch mode is active
+-      if (infoSettings.marlin_type == LCD12864)
+-        LCD_Enc_SetActiveSignal(0);
+-    #endif
+-  }
+-  else
+-  {
+-    if (infoSettings.serial_always_on == ENABLED)  // enable serial comm if `serial_always_on` is enabled
+-      Serial_Init(ALL_PORTS);
+-    else  // disable serial comm if `serial_always_on` is disabled
+-      Serial_DeInit(ALL_PORTS);
+-
+-    #if !defined(MKS_TFT)
+-      // causes hang if we deinit spi1
+-      SD_DeInit();
+-    #endif
+-
+-    #ifdef BUZZER_PIN  // disable buzzer in Marlin mode
+-      Buzzer_DeConfig();
+-    #endif
+-
+-    #if KNOB_LED_COLOR_PIN  // disable knob LED in Marlin mode
+-      #ifndef KEEP_KNOB_LED_COLOR_MARLIN_MODE
+-        knob_LED_DeInit();
+-      #endif
+-    #endif
+-
+-    #if ENC_ACTIVE_SIGNAL  // set encoder active signal if Marlin mode is active
+-      if (infoSettings.marlin_type == LCD12864)
+-        LCD_Enc_SetActiveSignal(1);
+-    #endif
+-  }
++  uiBegin();
+ }
+diff --git a/TFT/src/User/API/Mainboard_AckHandler.c b/TFT/src/User/API/Mainboard_AckHandler.c
+index 79d0779..65be4e8 100644
+--- a/TFT/src/User/API/Mainboard_AckHandler.c
++++ b/TFT/src/User/API/Mainboard_AckHandler.c
+@@ -1,44 +1,32 @@
+ #include "Mainboard_AckHandler.h"
+ #include "includes.h"
+-#include "RRFAckHandler.hpp"
+-
+-typedef enum  // popup message types available to display an echo message
+-{
+-  ECHO_NOTIFY_NONE = 0,  // ignore the echo message
+-  ECHO_NOTIFY_TOAST,     // show a non invasive toast on the title bar for a preset duration.
+-  ECHO_NOTIFY_DIALOG,    // show a window to notify the user and alow interaction.
+-} ECHO_NOTIFY_TYPE;
+-
+-typedef struct
+-{
+-  ECHO_NOTIFY_TYPE notifyType;
+-  const char * const msg;
+-} ECHO;
+-
+-// notify or ignore messages starting with following text
+-static const ECHO knownEcho[] = {
+-  {ECHO_NOTIFY_NONE,  "busy: paused for user"},
+-  {ECHO_NOTIFY_NONE,  "busy: processing"},
+-  {ECHO_NOTIFY_NONE,  "Now fresh file:"},
+-  {ECHO_NOTIFY_NONE,  "Now doing file:"},
+-  {ECHO_NOTIFY_NONE,  "echo:;"},                   // M503
+-  {ECHO_NOTIFY_NONE,  "echo:  G"},                 // M503
+-  {ECHO_NOTIFY_NONE,  "echo:  M"},                 // M503
+-  {ECHO_NOTIFY_TOAST, "echo:Active Mesh"},         // M503
+-  {ECHO_NOTIFY_TOAST, "echo:EEPROM can"},          // M503
+-  {ECHO_NOTIFY_NONE,  "Cap:"},                     // M115
+-  {ECHO_NOTIFY_NONE,  "Config:"},                  // M360
+-  {ECHO_NOTIFY_TOAST, "Settings Stored"},          // M500
+-  {ECHO_NOTIFY_TOAST, "echo:Bed"},                 // M420
+-  {ECHO_NOTIFY_TOAST, "echo:Fade"},                // M420
+-  {ECHO_NOTIFY_TOAST, "echo:Active Extruder"},     // Tool Change
+-  {ECHO_NOTIFY_NONE,  "Unknown command: \"M150"},  // M150
++#include "LineGuard.h"
++#include "PrintGuard.h"
++#include "ui_pages.h"
++#include "ui_printer.h"
++
++// ignore messages with one of these texts
++static const char * const knownEcho[] = {
++  "busy: paused for user",
++  "busy: processing",
++  "Now fresh file:",
++  "Now doing file:",
++  "echo:;",                   // M503
++  "echo:  G",                 // M503
++  "echo:  M",                 // M503
++  "echo:Active Mesh",         // M503
++  "echo:EEPROM can",          // M503
++  "Cap:",                     // M115
++  "Config:",                  // M360
++  "Settings Stored",          // M500
++  "echo:Bed",                 // M420
++  "echo:Fade",                // M420
++  "echo:Active Extruder",     // Tool Change
++  "Unknown command: \"M150",  // M150
+ };
+ 
+ static const char magic_error[]   = "Error:";
+ static const char magic_echo[]    = "echo:";
+-static const char magic_warning[] = "Warning:";  // RRF warning
+-static const char magic_message[] = "message";   // RRF message in Json format
+ 
+ // size of buffer where read ACK messages are stored (including terminating null character '\0')
+ #define ACK_CACHE_SIZE 512
+@@ -152,30 +140,14 @@ static float ack_second_value(void)
+   return -0.5;
+ }
+ 
+-static void ack_values_sum(float * data)
+-{
+-  while (((ack_cache[ack_index] < '0') || (ack_cache[ack_index] > '9')) && ack_cache[ack_index] != '\n')
+-  {
+-    ack_index++;
+-  }
+-
+-  *data += ack_value();
+-
+-  while ((((ack_cache[ack_index] >= '0') && (ack_cache[ack_index] <= '9')) ||
+-          (ack_cache[ack_index] == '.')) && (ack_cache[ack_index] != '\n'))
+-  {
+-    ack_index++;
+-  }
+-
+-  if (ack_cache[ack_index] != '\n')
+-    ack_values_sum(data);
+-}
+-
+ static void ackPopupInfo(const char * info)
+ {
+   bool show_dialog = true;
+ 
+-  if (MENU_IS(menuTerminal) || (MENU_IS(menuStatus) && info == magic_echo))
++  if (uiLineIsOurs())  // the answer to a question of a page or of a job, not a message
++    return;
++
++  if (uiShows(PAGE_TERMINAL) || (uiShows(PAGE_HOME) && info == magic_echo))
+     show_dialog = false;
+ 
+   // play notification sound if buzzer for ACK is enabled
+@@ -185,12 +157,8 @@ static void ackPopupInfo(const char * info)
+     BUZZER_PLAY(SOUND_NOTIFY);
+ 
+   // set echo message in status screen
+-  if (info == magic_echo || info == magic_message)
++  if (info == magic_echo)
+   {
+-    // ignore all messages if parameter settings is open
+-    if (MENU_IS(menuParameterSettings))
+-      return;
+-
+     // show notification based on notificaiton settings
+     if (infoSettings.ack_notification == 1)
+       addNotification(DIALOG_TYPE_INFO, info, ack_cache + ack_index, show_dialog);
+@@ -205,40 +173,16 @@ static void ackPopupInfo(const char * info)
+ 
+ static inline bool processKnownEcho(void)
+ {
+-  bool isKnown = false;
+-  uint8_t i;
++  if (strstr(ack_cache, "busy:"))
++    printGuardBusySeen();
+ 
+-  for (i = 0; i < COUNT(knownEcho); i++)
++  for (uint8_t i = 0; i < COUNT(knownEcho); i++)
+   {
+-    if (strstr(ack_cache, knownEcho[i].msg))
+-    {
+-      isKnown = true;
+-
+-      break;
+-    }
+-  }
+-
+-  // display the busy indicator
+-  drawBusySign();
+-
+-  if (isKnown)
+-  {
+-    if (knownEcho[i].notifyType == ECHO_NOTIFY_NONE)
+-      return isKnown;
+-
+-    if (knownEcho[i].notifyType == ECHO_NOTIFY_TOAST)
+-    {
+-      addToast(DIALOG_TYPE_INFO, ack_cache);
+-    }
+-    else if (knownEcho[i].notifyType == ECHO_NOTIFY_DIALOG)
+-    {
+-      BUZZER_PLAY(SOUND_NOTIFY);
+-
+-      addNotification(DIALOG_TYPE_INFO, magic_echo, ack_cache + ack_index, true);
+-    }
++    if (strstr(ack_cache, knownEcho[i]))
++      return true;
+   }
+ 
+-  return isKnown;
++  return false;
+ }
+ 
+ static inline void hostActionCommands(void)
+@@ -265,12 +209,12 @@ static inline void hostActionCommands(void)
+     }
+     else
+     {
+-      statusSetMsg(magic_echo, ack_cache + index);  // always display the notification on status screen
++      if (ack_continue_seen("Vibration"))  // from OctoPrint's plugin
++        printGuardCheckSeen();
+ 
+       if (!ack_continue_seen("Ready."))  // avoid to display unneeded/frequent useless notifications (e.g. "My printer Ready.")
+       {
+-        if (MENU_IS_NOT(menuStatus))  // don't show it when in menuStatus
+-          addToast(DIALOG_TYPE_INFO, ack_cache + index);
++        addToast(DIALOG_TYPE_INFO, ack_cache + index);
+ 
+         if (infoSettings.notification_m117 == ENABLED)
+           addNotification(DIALOG_TYPE_INFO, magic_echo, ack_cache + index, false);
+@@ -283,7 +227,8 @@ static inline void hostActionCommands(void)
+   }
+   else if (ack_seen(":print_end"))  // print ended from remote host (e.g. OctoPrint etc.)
+   {
+-    endPrint();
++    if (!printGuardForeignEnd())
++      endPrint();
+   }
+   else if (ack_seen(":pause") || ack_seen(":paused"))
+   {
+@@ -306,7 +251,8 @@ static inline void hostActionCommands(void)
+   }
+   else if (ack_seen(":cancel"))  // to be added to Marlin abortprint routine
+   {
+-    setPrintAbort();
++    if (!printGuardForeignEnd())
++      setPrintAbort();
+   }
+   else if (ack_seen(":prompt_begin "))
+   {
+@@ -333,7 +279,8 @@ static inline void hostActionCommands(void)
+   }
+   else if (ack_seen(":prompt_button "))
+   {
+-    strncpy_no_pad(hostAction.prompt_button[hostAction.button++], ack_cache + ack_index, sizeof(hostAction.prompt_button[0]));
++    if (hostAction.button < COUNT(hostAction.prompt_button))  // a file or a plugin may send more
++      strncpy_no_pad(hostAction.prompt_button[hostAction.button++], ack_cache + ack_index, sizeof(hostAction.prompt_button[0]));
+   }
+   else if (ack_seen(":prompt_show") && hostAction.prompt_show)
+   {
+@@ -371,7 +318,11 @@ void parseAck(void)
+       Serial_Put(SERIAL_DEBUG_PORT, ack_cache);
+     #endif
+ 
+-    InfoHost_UpdateAckTimestamp();  // update last received ACK message timestamp
++    if (lineAnswer(ack_cache))  // about lost lines
++      continue;
++
++    ack_len = strlen(ack_cache);
++    uiPrinterLine(ack_cache);  // the pages read settings, maps and answers themselves
+ 
+     bool avoid_terminal = false;
+ 
+@@ -407,19 +358,9 @@ void parseAck(void)
+ 
+       heatSetNextUpdateTime();  // set next temperature query time or timeout
+ 
+-      if (!ack_seen("@"))  // it's RepRapFirmware
+-      {
+-        storeCmd("M92\n");
+-        storeCmd("M115\n");  // as last command to identify the FW type!
+-      }
+-      else if (infoMachineSettings.firmwareType == FW_NOT_DETECTED)  // if never connected to the printer since boot
+-      {
+-        storeCmd("M503\n");  // query detailed printer capabilities
+-        storeCmd("M92\n");   // steps/mm of extruder is an important parameter for Smart filament runout
+-                             // avoid can't getting this parameter due to disabled M503 in Marlin
+-        storeCmd("M211\n");  // retrieve the software endstops state
+-        storeCmd("M115\n");  // as last command to identify the FW type!
+-      }
++      // only a question: the screen may have restarted in the middle of a print from the Pi
++      if (infoMachineSettings.firmwareType == FW_NOT_DETECTED)  // if never connected to the printer since boot
++        storeCmd("M115\n");
+ 
+       // 1) store on command queue the above gcodes to detect printer info
+       // 2) re-initialize infoHost when connected to avoid this code branch is executed again
+@@ -524,30 +465,6 @@ void parseAck(void)
+       goto parse_end;
+     }
+ 
+-    //----------------------------------------
+-    // RepRap response handling (response NOT requested by the use of setRequestCommandInfo() function)
+-    //----------------------------------------
+-
+-    // check for a possible json response and eventually parse and process it
+-    else if (infoMachineSettings.firmwareType == FW_REPRAPFW && !requestCommandInfo.inWaitResponse)
+-    {
+-      if (strchr(ack_cache, '{') != NULL)
+-        requestCommandInfo.inJson = true;
+-    }
+-
+-    if (requestCommandInfo.inJson)
+-    {
+-      if (ack_seen(magic_warning))
+-        ackPopupInfo(magic_warning);
+-      else
+-        rrfParseAck(ack_cache);
+-
+-      // proceed with generic OK response handling to update infoHost.tx_slots and infoHost.tx_count
+-      InfoHost_HandleAckOk(HOST_SLOTS_GENERIC_OK);
+-
+-      goto parse_end;
+-    }
+-
+     //----------------------------------------
+     // "ok" response handling
+     //----------------------------------------
+@@ -618,14 +535,10 @@ void parseAck(void)
+ 
+       avoid_terminal = !infoSettings.terminal_ack;
+       heatSetNextUpdateTime();  // set next temperature query time or timeout
+-    }
+-    // parse and store M114 E, extruder position. Required "M114_DETAIL" in Marlin
+-    else if (ack_seen("Count E:"))
+-    {
+-      coordinateSetExtruderActualSteps(ack_value());
++      printGuardTempSeen();
+     }
+     // parse and store M114, current position
+-    else if (ack_starts_with("X:") || ack_seen("C: X:"))  // Smoothieware axis position starts with "C: X:"
++    else if (ack_starts_with("X:"))
+     {
+       coordinateSetAxisActual(X_AXIS, ack_value());
+ 
+@@ -641,14 +554,16 @@ void parseAck(void)
+             coordinateSetAxisActual(E_AXIS, ack_value());
+         }
+       }
++
++      printGuardPositionSeen();
+     }
+     // parse and store feed rate percentage
+-    else if (ack_seen("FR:") || (infoMachineSettings.firmwareType == FW_SMOOTHIEWARE && ack_seen("Speed factor at ")))
++    else if (ack_seen("FR:"))
+     {
+       speedSetCurrentPercent(0, ack_value());
+     }
+     // parse and store flow rate percentage
+-    else if (ack_seen("Flow:") || (infoMachineSettings.firmwareType == FW_SMOOTHIEWARE && ack_seen("Flow rate at ")))
++    else if (ack_seen("Flow:"))
+     {
+       speedSetCurrentPercent(1, ack_value());
+     }
+@@ -673,15 +588,6 @@ void parseAck(void)
+         Buzzer_AddSound(hz, ms);  // (freq, duration), process tone by TFT
+       }
+     #endif
+-    // parse and store M710, controller fan
+-    else if (ack_starts_with("M710"))
+-    {
+-      if (ack_seen("S"))
+-        fanSetCurrentSpeed(MAX_COOLING_FAN_COUNT, ack_value());
+-
+-      if (ack_seen("I"))
+-        fanSetCurrentSpeed(MAX_COOLING_FAN_COUNT + 1, ack_value());
+-    }
+     // parse pause message
+     else if (!infoMachineSettings.promptSupport && ack_seen("paused for user"))
+     {
+@@ -693,569 +599,23 @@ void parseAck(void)
+     {
+       hostActionCommands();
+     }
+-    // parse and store M118, filament data update
+-    else if (ack_seen("filament_data"))
++    // Marlin's answer to M73. For a print from the Pi this is the only source of percent and minutes
++    else if (ack_seen(" M73 Progress: "))
+     {
+-      if (ack_continue_seen("L:"))
+-        ack_values_sum(&infoPrintSummary.length);
+-      else if (ack_continue_seen("W:"))
+-        ack_values_sum(&infoPrintSummary.weight);
+-      else if (ack_continue_seen("C:"))
+-        ack_values_sum(&infoPrintSummary.cost);
+-
+-      infoPrintSummary.hasFilamentData = true;
+-    }
+-    // parse and store M23, select SD file
+-    else if (infoMachineSettings.onboardSD == ENABLED && ack_starts_with("File opened:"))
+-    {
+-      // NOTE: this block is not reached in case of printing from onboard media because startPrint() in Printing.c will
+-      //       call request_M23_M36() that will be managed in parseAck() by the block "Onboard media response handling"
+-      //       provided at the beginning of this funtion
+-
+-      // parse file name.
+-      // Format: "File opened: <file name> Size: <YYYY>" (e.g. "File opened: 1A29A~1.GCO Size: 6974")
+-      //
+-      char file_name[MAX_PATH_LEN];
+-      char * end_string = " Size:";
+-
+-      uint16_t start_index = ack_index;
+-      uint16_t end_index = ack_continue_seen(end_string) ? (ack_index - strlen(end_string)) : start_index;
+-      uint16_t path_len = MIN(end_index - start_index, MAX_PATH_LEN - 1);
+-
+-      memcpy(file_name, ack_cache + start_index, path_len);
+-      file_name[path_len] = '\0';
+-
+-      // start print originated by remote host but hosted by onboard
+-      // (print from remote onboard media) and open Printing menu
+-      startPrintingFromRemoteHost(file_name);
+-    }
+-    // parse and store M24, M27 and M73, if printing from (remote) onboard media
+-    else if (infoMachineSettings.onboardSD == ENABLED && WITHIN(infoFile.source, FS_ONBOARD_MEDIA, FS_ONBOARD_MEDIA_REMOTE) &&
+-             (ack_starts_with("Done printing file") || ack_seen("SD printing") || ack_starts_with("echo: M73")))
+-    {
+-      // NOTE FOR "M73": Required "SET_PROGRESS_MANUALLY" and "M73_REPORT" settings in Marlin
+-
+-      // parse and store M24, received "Done printing file" (printing from (remote) onboard media completed)
+-      if (ack_starts_with("Done"))
++      if (isPrintingFromRemoteHost())
+       {
+-        endPrint();
+-      }
+-      // parse and store M27, received "SD printing byte" or "Not SD printing"
+-      else if (ack_seen("SD"))
+-      {
+-        if (infoHost.status == HOST_STATUS_RESUMING)
+-          setPrintResume(HOST_STATUS_PRINTING);
+-        else if (infoHost.status == HOST_STATUS_PAUSING)
+-          setPrintPause(HOST_STATUS_PAUSED, PAUSE_EXTERNAL);
+-
+-        if (infoHost.status == HOST_STATUS_PRINTING)
+-        {
+-          if (ack_continue_seen("byte"))  // received "SD printing byte"
+-          {
+-            // parse file data progress.
+-            // Format: "SD printing byte <XXXX>/<YYYY>" (e.g. "SD printing byte 123/12345")
+-            //
+-            setPrintProgressData(ack_value(), ack_second_value());
+-          }
+-          else  // received "Not SD printing"
+-          {
+-            setPrintAbort();
+-          }
+-        }
+-
+-        printSetNextUpdateTime();  // set next printing query time or timeout
+-      }
+-      // parse and store M73
+-      else
+-      {
+-        // parse progress percentage and remaining time.
+-        // Format: "M73 Progress: <XX>%; Time left: <YY>m;" (e.g. "M73 Progress: 40%; Time left: 2m;")
+-
+-        if (ack_seen("Progress:"))
+-        {
+-          setPrintProgressSource(PROG_SLICER);
+-          setPrintProgressPercentage(ack_value());
+-        }
++        setPrintProgressSource(PROG_SLICER);
++        setPrintProgressPercentage(ack_value());
+ 
+-        if (ack_seen("Time left:"))
+-        {
++        if (ack_continue_seen("Time left: "))
+           setPrintRemainingTime(ack_value() * 60);
+-          setTimeFromSlicer(true);  // disable parsing remaning time from gcode comments
+-
+-          if (getPrintProgressSource() < PROG_TIME && infoSettings.prog_source == 1)
+-            setPrintProgressSource(PROG_TIME);
+-        }
+       }
+     }
+-    // "Resend:" response handling. Required COMMAND_CHECKSUM feature enabled in TFT or managed by remote host
+-    else if (ack_starts_with("Resend:"))
+-    {
+-      handleCmdLineNumberMismatch((uint32_t) ack_value());
+-    }
+ 
+     //----------------------------------------
+     // Tuning parsed responses
+     //----------------------------------------
+ 
+-    // parse and store build volume size
+-    else if (ack_seen("work:"))
+-    {
+-      // NOTE: old Marlin fw provides a build area where home offset's coordinates, if any, are added while new Marlin fw
+-      //       (or other firmwares) do not apply home offset
+-      //
+-      //       e.g. considering home offset's coordinates {13,14,0}, the following build areas can be provided:
+-      //       - old Marlin fw: work:{min:{x:13.0000,y:14.0000,z:0.0000},max:{x:313.0000,y:314.0000,z:400.0000}}
+-      //       - new Marlin fw: work:{min:{x:0.0000,y:0.0000,z:0.0000},max:{x:300.0000,y:300.0000,z:400.0000}}
+-      //
+-      //       the following code adopts a common solution based on a build area where home offset, if any, is always removed
+-      //
+-      float x, y, z;
+-
+-      x = y = z = 0.0f;
+-
+-      if (ack_continue_seen("min:"))
+-      {
+-        if (ack_continue_seen("x:")) x = ack_value();
+-        if (ack_continue_seen("y:")) y = ack_value();
+-        if (ack_continue_seen("z:")) z = ack_value();
+-
+-        infoSettings.machine_size_min[X_AXIS] = infoSettings.machine_size_min[Y_AXIS] = infoSettings.machine_size_min[Z_AXIS] = 0.0f;
+-      }
+-
+-      if (ack_continue_seen("max:"))
+-      {
+-        if (ack_continue_seen("x:")) infoSettings.machine_size_max[X_AXIS] = ack_value() - x;
+-        if (ack_continue_seen("y:")) infoSettings.machine_size_max[Y_AXIS] = ack_value() - y;
+-        if (ack_continue_seen("z:")) infoSettings.machine_size_max[Z_AXIS] = ack_value() - z;
+-      }
+-    }
+-    // parse M48, repeatability test
+-    else if (ack_starts_with("Mean:"))
+-    {
+-      char tmpMsg[100];
+-
+-      sprintf(tmpMsg, "Mean: %0.5f", ack_value());
+-
+-      if (ack_continue_seen("Min:"))
+-        sprintf(strchr(tmpMsg, '\0'), "\nMin: %0.5f", ack_value());
+-      if (ack_continue_seen("Max:"))
+-        sprintf(strchr(tmpMsg, '\0'), "\nMax: %0.5f", ack_value());
+-      if (ack_continue_seen("Range:"))
+-        sprintf(strchr(tmpMsg, '\0'), "\nRange: %0.5f", ack_value());
+-
+-      popupReminder(DIALOG_TYPE_INFO, "Repeatability Test", tmpMsg);
+-    }
+-    // parse M48, standard deviation
+-    else if (ack_seen("Standard Deviation:"))
+-    {
+-      char tmpMsg[100];
+-      const char * dialogMsg = getDialogMsgStr();
+-
+-      if (memcmp(dialogMsg, "Mean:", 5) == 0)
+-      {
+-        levelingSetProbedPoint(-1, -1, ack_value());  // save probed Z value
+-        sprintf(tmpMsg, "%s\nStandard Deviation: %0.5f", dialogMsg, ack_value());
+-
+-        popupReminder(DIALOG_TYPE_INFO, "Repeatability Test", tmpMsg);
+-      }
+-    }
+-    // parse and store M211 or M503, software endstops state (e.g. from Probe Offset, MBL, Mesh Editor menus)
+-    else if (ack_starts_with("M211") || ack_seen("Soft endstops"))
+-    {
+-      uint8_t curValue = infoMachineSettings.softwareEndstops;
+-      infoMachineSettings.softwareEndstops = ack_continue_seen("ON");
+-
+-      if (curValue != infoMachineSettings.softwareEndstops)  // send a notification only if status is changed
+-        addToast(DIALOG_TYPE_INFO, ack_cache);
+-    }
+-    // parse M303, PID autotune finished message
+-    else if (ack_starts_with("PID Autotune finished"))
+-    {
+-      pidUpdateStatus(PID_SUCCESS);
+-    }
+-    // parse M303, PID autotune failed message
+-    else if (ack_starts_with("PID Autotune failed"))
+-    {
+-      pidUpdateStatus(PID_FAILED);
+-    }
+-    // parse M303, PID autotune finished message in case of Smoothieware
+-    else if ((infoMachineSettings.firmwareType == FW_SMOOTHIEWARE) && ack_seen("PID Autotune Complete!"))
+-    {
+-      //ack_index += 84; -> need length check
+-      pidUpdateStatus(PID_SUCCESS);
+-    }
+-    // parse M303, PID autotune failed message in case of Smoothieware
+-    else if ((infoMachineSettings.firmwareType == FW_SMOOTHIEWARE) && ack_seen("// WARNING: Autopid did not resolve within"))
+-    {
+-      pidUpdateStatus(PID_FAILED);
+-    }
+-    // parse M306, model predictive temperature control tuning end message (interrupted or finished)
+-    else if (ack_seen("MPC Autotune"))
+-    {
+-      if (ack_continue_seen("finished"))
+-        setMpcTuningResult(FINISHED);
+-      else if (ack_continue_seen("interrupted"))
+-        setMpcTuningResult(INTERRUPTED);
+-    }
+-    // parse and store M355, case light message
+-    else if (ack_seen("Case light:"))
+-    {
+-      if (ack_continue_seen("OFF"))
+-      {
+-        caseLightSetState(false);
+-      }
+-      else
+-      {
+-        caseLightSetState(true);
+-        caseLightSetPercent(ack_value());
+-      }
+-    }
+-    // parse and store M420 V1 T1, mesh data (e.g. from Mesh Editor menu)
+-    //
+-    // IMPORTANT: It must be placed before the following keywords:
+-    //            1) echo:Bed Leveling
+-    //            2) mesh. Z offset:
+-    //
+-    else if (meshIsWaitingData())
+-    {
+-      meshUpdateData(ack_cache);  // update mesh data
+-    }
+-    // parse and store M420 V1 T1 or M420 Sxx, ABL state (e.g. from Bed Leveling menu)
+-    else if (ack_starts_with("echo:Bed Leveling"))
+-    {
+-      setParameter(P_ABL_STATE, 0, ack_continue_seen("ON") ? ENABLED : DISABLED);
+-    }
+-    else if (ack_starts_with("echo:Fade Height"))
+-    {
+-      setParameter(P_ABL_STATE, 1, ack_value());
+-    }
+-    // parse and store M420 V1 T1 or G29 S0 (mesh. Z offset:) or M503 (G29 S4 Zxx), MBL Z offset value (e.g. from Babystep menu)
+-    else if (ack_seen("mesh. Z offset:") || ack_seen("G29 S4 Z"))
+-    {
+-      setParameter(P_MBL_OFFSET, 0, ack_value());
+-    }
+-    // parse and store M290 (Probe Offset) or M503 (M851), probe offset value (e.g. from Babystep menu) and
+-    // X an Y probe offset for LevelCorner position limit
+-    else if (ack_seen("Probe Offset") || ack_starts_with("M851"))
+-    {
+-      if (ack_seen("X")) setParameter(P_PROBE_OFFSET, AXIS_INDEX_X, ack_value());
+-      if (ack_seen("Y")) setParameter(P_PROBE_OFFSET, AXIS_INDEX_Y, ack_value());
+-      if (ack_seen("Z") || (ack_seen("Z:"))) setParameter(P_PROBE_OFFSET, AXIS_INDEX_Z, ack_value());
+-    }
+-    // parse G29 (ABL) + M118, ABL completed message (ABL, BBL, UBL) (e.g. from ABL menu)
+-    else if (ack_starts_with("ABL Completed"))
+-    {
+-      ablUpdateStatus(true);
+-    }
+-    // parse G29 (MBL), MBL completed message (e.g. from MBL menu)
+-    else if (ack_seen("Mesh probing done"))
+-    {
+-      mblUpdateStatus(true);
+-    }
+-    // parse G30, feedback to get the 4 corners Z value returned by Marlin for LevelCorner menu
+-    else if (ack_seen("Bed X:"))
+-    {
+-      float x = ack_value();
+-
+-      if (ack_continue_seen("Y:"))
+-      {
+-        float y = ack_value();
+-
+-        if (ack_continue_seen("Z:"))
+-          levelingSetProbedPoint(x, y, ack_value());  // save probed Z value
+-      }
+-    }
+-    // parse G30 coordinate unreachable message
+-    else if (ack_seen("Z Probe Past Bed"))
+-    {
+-      levelingSetProbedPoint(-1, -1, 0);  // cancel waiting for coordinates
+-
+-      BUZZER_PLAY(SOUND_ERROR);
+-    }
+-    #if DELTA_PROBE_TYPE != 0
+-      // parse and store Delta calibration settings
+-      else if (ack_seen("Calibration OK"))
+-      {
+-        BUZZER_PLAY(SOUND_SUCCESS);
+-
+-        if (infoMachineSettings.EEPROM == 1)
+-        {
+-          popupDialog(DIALOG_TYPE_SUCCESS, LABEL_DELTA_CONFIGURATION, LABEL_EEPROM_SAVE_INFO,
+-                      LABEL_CONFIRM, LABEL_CANCEL, saveEepromSettings, NULL, NULL);
+-        }
+-        else
+-        {
+-          popupReminder(DIALOG_TYPE_SUCCESS, LABEL_DELTA_CONFIGURATION, LABEL_PROCESS_COMPLETED);
+-        }
+-      }
+-    #endif
+-
+-    //----------------------------------------
+-    // Parameter / M503 / M115 parsed responses
+-    //----------------------------------------
+-
+-    // parse and store filament diameter
+-    else if (ack_starts_with("M200"))
+-    {
+-      if (ack_starts_with("M200 S") || ack_seen("D0")) setParameter(P_FILAMENT_DIAMETER, 0, ack_value());
+-
+-      uint8_t i = (ack_seen("T")) ? ack_value() : 0;
+-
+-      if (ack_seen("D")) setParameter(P_FILAMENT_DIAMETER, 1 + i, ack_value());
+-
+-      if (infoMachineSettings.firmwareType == FW_SMOOTHIEWARE)
+-      {
+-        // filament_diameter > 0.01 to enable volumetric extrusion. Otherwise (<= 0.01), disable volumetric extrusion
+-        setParameter(P_FILAMENT_DIAMETER, 0, getParameter(P_FILAMENT_DIAMETER, 1) > 0.01f ? 1 : 0);
+-      }
+-    }
+-    // parse and store axis steps-per-unit (steps/mm) (M92), max acceleration (units/s2) (M201) and max feedrate (units/s) (M203)
+-    else if (ack_starts_with("M92 ") || ack_starts_with("M201") || ack_starts_with("M203"))  // "M92 " to not trigger if "M928" received
+-    {
+-      PARAMETER_NAME param = P_STEPS_PER_MM;  // default value
+-
+-      // using consecutive "if" instead of "if else if" on the following two lines just to reduce code
+-      // instead of optimizing performance (code typically not executed during a print)
+-      if (ack_starts_with("M201")) param = P_MAX_ACCELERATION;
+-      if (ack_starts_with("M203")) param = P_MAX_FEED_RATE;
+-
+-      if (ack_seen("X")) setParameter(param, AXIS_INDEX_X, ack_value());
+-      if (ack_seen("Y")) setParameter(param, AXIS_INDEX_Y, ack_value());
+-      if (ack_seen("Z")) setParameter(param, AXIS_INDEX_Z, ack_value());
+-
+-      uint8_t i = (ack_seen("T")) ? ack_value() : 0;
+-
+-      if (ack_seen("E")) setParameter(param, AXIS_INDEX_E0 + i, ack_value());
+-    }
+-    // parse and store acceleration (units/s2)
+-    else if (ack_starts_with("M204 P"))
+-    {
+-                         setParameter(P_ACCELERATION, 0, ack_value());
+-      if (ack_seen("R")) setParameter(P_ACCELERATION, 1, ack_value());
+-      if (ack_seen("T")) setParameter(P_ACCELERATION, 2, ack_value());
+-    }
+-    // parse and store advanced settings
+-    else if (ack_starts_with("M205"))
+-    {
+-      if (ack_seen("X")) setParameter(P_JERK, AXIS_INDEX_X, ack_value());
+-      if (ack_seen("Y")) setParameter(P_JERK, AXIS_INDEX_Y, ack_value());
+-      if (ack_seen("Z")) setParameter(P_JERK, AXIS_INDEX_Z, ack_value());
+-      if (ack_seen("E")) setParameter(P_JERK, AXIS_INDEX_E0, ack_value());
+-      if (ack_seen("J")) setParameter(P_JUNCTION_DEVIATION, 0, ack_value());
+-    }
+-    // parse and store home offset (M206) and hotend offset (M218)
+-    else if (ack_starts_with("M206 X") || ack_starts_with("M218 T1 X"))
+-    {
+-      PARAMETER_NAME param = ack_starts_with("M206") ? P_HOME_OFFSET : P_HOTEND_OFFSET;
+-
+-      if (ack_seen("X")) setParameter(param, AXIS_INDEX_X, ack_value());
+-      if (ack_seen("Y")) setParameter(param, AXIS_INDEX_Y, ack_value());
+-      if (ack_seen("Z")) setParameter(param, AXIS_INDEX_Z, ack_value());
+-    }
+-    // parse and store FW retraction (M207) and FW recover (M208)
+-    else if (ack_starts_with("M207 S") || ack_starts_with("M208 S"))
+-    {
+-      PARAMETER_NAME param = ack_starts_with("M207") ? P_FWRETRACT : P_FWRECOVER;
+-
+-      if (ack_seen("S")) setParameter(param, 0, ack_value());
+-      if (ack_seen("W")) setParameter(param, 1, ack_value());
+-      if (ack_seen("F")) setParameter(param, 2, ack_value());
+-
+-      if (param == P_FWRETRACT)
+-      {
+-        if (ack_seen("Z")) setParameter(param, 3, ack_value());
+-      }
+-      else  // P_FWRECOVER
+-      {
+-        if (ack_seen("R")) setParameter(param, 3, ack_value());
+-      }
+-    }
+-    // parse and store auto retract
+-    else if (ack_starts_with("M209 S"))
+-    {
+-      setParameter(P_AUTO_RETRACT, 0, ack_value());
+-    }
+-    // parse and store hotend PID (M301) and bed PID (M304)
+-    else if (ack_starts_with("M301") || ack_starts_with("M304"))
+-    {
+-      PARAMETER_NAME param = ack_starts_with("M301") ? P_HOTEND_PID : P_BED_PID;
+-
+-      if (ack_seen("P")) setParameter(param, 0, ack_value());
+-      if (ack_seen("I")) setParameter(param, 1, ack_value());
+-      if (ack_seen("D")) setParameter(param, 2, ack_value());
+-    }
+-    // parse and store model predictive temperature control (only for Marlin)
+-    else if (ack_starts_with("M306") && infoMachineSettings.firmwareType == FW_MARLIN)
+-    {
+-      if (ack_continue_seen("E"))
+-      {
+-        uint8_t index = ack_value();
+-
+-        if (ack_continue_seen("P"))
+-          setMpcHeaterPower(index, ack_value());
+-
+-        if (ack_continue_seen("H"))
+-          setMpcFilHeatCapacity(index, ack_value());
+-      }
+-    }
+-    // parse and store input shaping parameters (only for Marlin)
+-    else if (ack_starts_with("M593") && infoMachineSettings.firmwareType == FW_MARLIN)
+-    {
+-      // M593 accepts its parameters in any order,
+-      // if both X and Y axis are missing than the rest
+-      // of the parameters are referring to each axis
+-
+-      enum
+-      {
+-        SET_NONE = 0B00,
+-        SET_X = 0B01,
+-        SET_Y = 0B10,
+-        SET_BOTH = 0B11
+-      } setAxis = SET_NONE;
+-
+-      float pValue;
+-
+-      if (ack_seen("X")) setAxis |= SET_X;
+-      if (ack_seen("Y")) setAxis |= SET_Y;
+-      if (setAxis == SET_NONE) setAxis = SET_BOTH;
+-
+-      if (ack_seen("F"))
+-      {
+-        pValue = ack_value();
+-
+-        if (setAxis & SET_X) setParameter(P_INPUT_SHAPING, 0, pValue);
+-        if (setAxis & SET_Y) setParameter(P_INPUT_SHAPING, 2, pValue);
+-      }
+-
+-      if (ack_seen("D"))
+-      {
+-        pValue = ack_value();
+-
+-        if (setAxis & SET_X) setParameter(P_INPUT_SHAPING, 1, pValue);
+-        if (setAxis & SET_Y) setParameter(P_INPUT_SHAPING, 3, pValue);
+-      }
+-    }
+-    // parse and store Delta configuration / Delta tower angle (M665) and Delta endstop adjustments (M666)
+-    //
+-    // IMPORTANT: It must be placed before the following keywords:
+-    //            1) M420 S
+-    //
+-    else if (ack_starts_with("M665") || ack_starts_with("M666"))
+-    {
+-      PARAMETER_NAME param = ack_starts_with("M665") ? P_DELTA_TOWER_ANGLE : P_DELTA_ENDSTOP;
+-
+-      if (param < P_DELTA_ENDSTOP)  // options not supported by M666
+-      {
+-        if (ack_seen("H")) setParameter(P_DELTA_CONFIGURATION, 0, ack_value());
+-        if (ack_seen("S")) setParameter(P_DELTA_CONFIGURATION, 1, ack_value());
+-        if (ack_seen("R")) setParameter(P_DELTA_CONFIGURATION, 2, ack_value());
+-        if (ack_seen("L")) setParameter(P_DELTA_CONFIGURATION, 3, ack_value());
+-        if (ack_seen("A")) setParameter(P_DELTA_DIAGONAL_ROD, AXIS_INDEX_X, ack_value());
+-        if (ack_seen("B")) setParameter(P_DELTA_DIAGONAL_ROD, AXIS_INDEX_Y, ack_value());
+-        if (ack_seen("C")) setParameter(P_DELTA_DIAGONAL_ROD, AXIS_INDEX_Z, ack_value());
+-      }
+-
+-      if (ack_seen("X")) setParameter(param, AXIS_INDEX_X, ack_value());
+-      if (ack_seen("Y")) setParameter(param, AXIS_INDEX_Y, ack_value());
+-      if (ack_seen("Z")) setParameter(param, AXIS_INDEX_Z, ack_value());
+-    }
+-    // parse and store ABL on/off state & Z fade value on M503
+-    else if (ack_starts_with("M420 S"))
+-    {
+-                                  setParameter(P_ABL_STATE, 0, ack_value());
+-      if (ack_continue_seen("Z")) setParameter(P_ABL_STATE, 1, ack_value());
+-    }
+-    // parse and store TMC stepping mode
+-    else if (ack_seen("Driver stepping mode:"))  // poll stelthchop settings separately
+-    {
+-      storeCmd("M569\n");
+-    }
+-    else if (ack_seen("driver mode:"))
+-    {
+-      float isStealthChop = ack_continue_seen("stealthChop");  // boolean type value also casted to float type
+-      STEPPER_INDEX stepperIndex = 0;
+-
+-      if (ack_seen("X")) stepperIndex = STEPPER_INDEX_X;
+-      else if (ack_seen("Y")) stepperIndex = STEPPER_INDEX_Y;
+-      else if (ack_seen("Z")) stepperIndex = STEPPER_INDEX_Z;
+-      else if (ack_seen("E")) stepperIndex = STEPPER_INDEX_E0;
+-
+-      if (stepperIndex < STEPPER_INDEX_E0)  // if "X", "X1", "X2", "Y", "Y1", "Y2", "Z", "Z1", "Z2", "Z3", "Z4"
+-      {
+-        if (ack_value() > 0)  // if "X"->0, "X1"->0, "X2"->1, "Y"->2, "Y1"->2, "Y2"->3, "Z"->4, "Z1"->4, "Z2"->5, "Z3"->6, "Z4"->7
+-          stepperIndex += ack_value() - 1;
+-      }
+-      else
+-      {
+-        if (ack_value() > 0)  // "E"->0, "E1"->1, "E2"->2
+-          stepperIndex += ack_value();
+-      }
+-
+-      setParameter(P_STEALTH_CHOP, stepperIndex, isStealthChop);
+-    }
+-    // parse and store linear advance factor
+-    else if (ack_starts_with("M900"))
+-    {
+-      uint8_t i = (ack_seen("T")) ? ack_value() : 0;
+-
+-      if (ack_seen("K")) setParameter(P_LIN_ADV, i, ack_value());
+-    }
+-    // parse and store stepper motor current (M906), TMC hybrid threshold speed (M913) and TMC bump sensitivity (M914)
+-    else if (ack_starts_with("M906") || ack_starts_with("M913") || ack_starts_with("M914"))
+-    {
+-      PARAMETER_NAME param = P_CURRENT;  // default value
+-
+-      // using consecutive "if" instead of "if else if" on the following two lines just to reduce code
+-      // instead of optimizing performance (code typically not executed during a print)
+-      if (ack_starts_with("M913")) param = P_HYBRID_THRESHOLD;
+-      if (ack_starts_with("M914")) param = P_BUMPSENSITIVITY;
+-
+-      int8_t stepperIndex = (ack_seen("I")) ? ack_value() : 0;
+-
+-      // if index is missing or set to -1 (meaning all indexes) then it must be converted to 0
+-      // to make sure array index is never negative
+-      if (stepperIndex < 0)
+-        stepperIndex = 0;
+-
+-      // for M913 and M914, provided index is:
+-      //   1->"X1", 2->"X2", 1->"Y1", 2->"Y2", 1->"Z1", 2->"Z2", 3->"Z3", 4->"Z4"
+-      // and it must be converted to:
+-      //   0->"X1", 1->"X2", 0->"Y1", 1->"Y2", 0->"Z1", 1->"Z2", 2->"Z3", 3->"Z4"
+-      // to make sure array index is properly accessed
+-      if (param > P_CURRENT && stepperIndex > 0)
+-        stepperIndex--;
+-
+-      if (ack_seen("X")) setParameter(param, STEPPER_INDEX_X + stepperIndex, ack_value());
+-      if (ack_seen("Y")) setParameter(param, STEPPER_INDEX_Y + stepperIndex, ack_value());
+-      if (ack_seen("Z")) setParameter(param, STEPPER_INDEX_Z + stepperIndex, ack_value());
+-
+-      if (param < P_BUMPSENSITIVITY)  // T and E options not supported by M914
+-      {
+-        stepperIndex = (ack_seen("T")) ? ack_value() : 0;
+-
+-        // if index is missing or set to -1 (meaning all indexes) then it must be converted to 0
+-        // to make sure array index is never negative
+-        if (stepperIndex < 0)
+-          stepperIndex = 0;
+-
+-        if (ack_seen("E")) setParameter(param, STEPPER_INDEX_E0 + stepperIndex, ack_value());
+-      }
+-    }
+-    // parse and store ABL type if auto-detect is enabled
+-    #if BED_LEVELING_TYPE == 1
+-      else if (ack_seen("Auto Bed Leveling"))
+-      {
+-        infoMachineSettings.leveling = BL_ABL;
+-      }
+-      else if (ack_seen("Unified Bed Leveling"))
+-      {
+-        infoMachineSettings.leveling = BL_UBL;
+-      }
+-      else if (ack_seen("Mesh Bed Leveling"))
+-      {
+-        infoMachineSettings.leveling = BL_MBL;
+-      }
+-    #endif
+     // parse M115 capability report
+     else if (ack_seen("FIRMWARE_NAME:"))
+     {
+@@ -1265,16 +625,10 @@ void parseAck(void)
+ 
+       if (ack_continue_seen("Marlin"))
+         setupMachine(FW_MARLIN);
+-      else if (ack_continue_seen("RepRapFirmware"))
+-        setupMachine(FW_REPRAPFW);
+-      else if (ack_continue_seen("Smoothieware"))
+-        setupMachine(FW_SMOOTHIEWARE);
+       else
+         setupMachine(FW_UNKNOWN);
+ 
+-      if (ack_seen("FIRMWARE_URL:"))  // for Smoothieware
+-        string_end = ack_index - sizeof("FIRMWARE_URL:");
+-      else if (ack_seen("SOURCE_CODE_URL:"))  // for Marlin
++      if (ack_seen("SOURCE_CODE_URL:"))  // for Marlin
+         string_end = ack_index - sizeof("SOURCE_CODE_URL:");
+ 
+       infoSetFirmwareName(string, string_end - string_start);  // set firmware name
+@@ -1301,11 +655,7 @@ void parseAck(void)
+     }
+     else if (ack_starts_with("Cap:"))
+     {
+-      if (ack_continue_seen("EEPROM:"))
+-      {
+-        infoMachineSettings.EEPROM = ack_value();
+-      }
+-      else if (ack_continue_seen("AUTOREPORT_TEMP:"))
++      if (ack_continue_seen("AUTOREPORT_TEMP:"))
+       {
+         infoMachineSettings.autoReportTemp = ack_value();
+ 
+@@ -1320,62 +670,14 @@ void parseAck(void)
+       {
+         infoMachineSettings.leveling = ack_value();
+       }
+-      else if (ack_continue_seen("Z_PROBE:"))
+-      {
+-        infoMachineSettings.zProbe = ack_value();
+-      }
+-      else if (ack_continue_seen("LEVELING_DATA:"))
+-      {
+-        infoMachineSettings.levelingData = ack_value();
+-      }
+-      else if (ack_continue_seen("SOFTWARE_POWER:"))
+-      {
+-        infoMachineSettings.softwarePower = ack_value();
+-      }
+-      else if (ack_continue_seen("TOGGLE_LIGHTS:"))
+-      {
+-        infoMachineSettings.toggleLights = ack_value();
+-      }
+-      else if (ack_continue_seen("CASE_LIGHT_BRIGHTNESS:"))
+-      {
+-        infoMachineSettings.caseLightsBrightness = ack_value();
+-      }
+-      else if (ack_continue_seen("EMERGENCY_PARSER:"))
+-      {
+-        infoMachineSettings.emergencyParser = ack_value();
+-      }
+       else if (ack_continue_seen("PROMPT_SUPPORT:"))
+       {
+         infoMachineSettings.promptSupport = ack_value();
+       }
+-      else if (ack_continue_seen("SDCARD:") && infoSettings.onboard_sd == AUTO)
+-      {
+-        infoMachineSettings.onboardSD = ack_value();
+-      }
+-      else if (ack_continue_seen("MULTI_VOLUME:"))
+-      {
+-        infoMachineSettings.multiVolume = ack_value();
+-      }
+-      else if (ack_continue_seen("AUTOREPORT_SD_STATUS:"))
+-      {
+-        infoMachineSettings.autoReportSDStatus = ack_value();
+-      }
+-      else if (ack_continue_seen("LONG_FILENAME:") && infoSettings.long_filename == AUTO)
+-      {
+-        infoMachineSettings.longFilename = ack_value();
+-      }
+-      else if (ack_continue_seen("BABYSTEPPING:"))
+-      {
+-        infoMachineSettings.babyStepping = ack_value();
+-      }
+       else if (ack_continue_seen("BUILD_PERCENT:"))  // M73 support. Required "SET_PROGRESS_MANUALLY" in Marlin
+       {
+         infoMachineSettings.buildPercent = ack_value();
+       }
+-      else if (ack_continue_seen("CHAMBER_TEMPERATURE:") && infoSettings.chamber_en == DISABLED)  // auto-detect only if set to disabled
+-      {
+-        infoSettings.chamber_en = ack_value();
+-      }
+     }
+ 
+     //----------------------------------------
+@@ -1385,60 +687,25 @@ void parseAck(void)
+     // parse error messages
+     else if (ack_seen(magic_error))
+     {
+-      // command line number mismatch or checksum mismatch.
+-      // Required COMMAND_CHECKSUM feature enabled in TFT or managed by remote host
+-      if (ack_continue_seen("Last Line:"))
+-      {
+-        if (getCmdLineNumberOk() != (uint32_t) ack_value())  // if error message not already displayed for the same line number
+-        {
+-          setCmdLineNumberOk((uint32_t) ack_value());
+-          ack_seen(magic_error);      // just to reset ack_index to the beginning of the full error message to display
+-          ackPopupInfo(magic_error);  // display error message
+-        }
+-      }
+-      else
+-      {
+-        ackPopupInfo(magic_error);
+-      }
++      ackPopupInfo(magic_error);
++    }
++    // the answers to M496
++    else if (ack_starts_with("Resonance Test aborted"))
++    {
++      printGuardStopAnswer(true);
++    }
++    else if (ack_seen("Resonance Test to abort") || ack_seen("Unknown command: \"M496"))  // nothing to abort
++    {
++      printGuardStopAnswer(false);
+     }
+     // parse echo messages
+     else if (ack_starts_with(magic_echo))
+     {
+-      // parse and store M401 H, BLTouch HighSpeed mode
+-      if (ack_continue_seen("BLTouch HS mode"))
+-      {
+-        setHSmode(ack_continue_seen("ON") ? HS_ON : HS_OFF);
+-      }
+-      // newer Marlin (e.g. 2.0.9.3) returns this ACK for M900 command
+-      else if (ack_continue_seen("Advance K="))
+-      {
+-        setParameter(P_LIN_ADV, heatGetToolIndex(), ack_value());
+-      }
+-      else if (!processKnownEcho())  // if no known echo was found and processed, then popup the echo message
++      if (!processKnownEcho())  // if no known echo was found and processed, then popup the echo message
+       {
+         ackPopupInfo(magic_echo);
+       }
+     }
+-    else if (infoMachineSettings.firmwareType == FW_SMOOTHIEWARE)
+-    {
+-      if (ack_seen("ZProbe triggered before move"))  // smoothieboard ZProbe triggered before move, aborting command
+-      {
+-        ackPopupInfo("ZProbe triggered before move.\nAborting Print!");
+-      }
+-      // parse and store volumetric extrusion M200 response of Smoothieware
+-      else if (ack_seen("Volumetric extrusion is disabled"))
+-      {
+-        setParameter(P_FILAMENT_DIAMETER, 0, 0);
+-        setParameter(P_FILAMENT_DIAMETER, 1, 0.0f);
+-      }
+-      // parse and store volumetric extrusion M200 response of Smoothieware
+-      else if (ack_seen("Filament Diameter:"))
+-      {
+-        setParameter(P_FILAMENT_DIAMETER, 1, ack_value());
+-        // filament_diameter > 0.01 to enable volumetric extrusion. Otherwise (<= 0.01), disable volumetric extrusion
+-        setParameter(P_FILAMENT_DIAMETER, 0, getParameter(P_FILAMENT_DIAMETER, 1) > 0.01f ? 1 : 0);
+-      }
+-    }
+     // check for motherboard reset (external, software, etc)
+     else if (ack_seen("Reset"))
+     {
+@@ -1456,7 +723,7 @@ void parseAck(void)
+     }
+ 
+   parse_end:
+-    if (!avoid_terminal && MENU_IS(menuTerminal))
++    if (!avoid_terminal && uiShows(PAGE_TERMINAL))
+       terminalCache(ack_cache, ack_len, ack_port_index, SRC_TERMINAL_ACK);
+ 
+     #ifdef SERIAL_PORT_2
+diff --git a/TFT/src/User/API/Mainboard_CmdHandler.c b/TFT/src/User/API/Mainboard_CmdHandler.c
+index aa21297..9d030c9 100644
+--- a/TFT/src/User/API/Mainboard_CmdHandler.c
++++ b/TFT/src/User/API/Mainboard_CmdHandler.c
+@@ -1,9 +1,11 @@
+ #include "Mainboard_CmdHandler.h"
+ #include "includes.h"
+-#include "RRFStatusControl.h"
++#include "LineGuard.h"
++#include "PrintGuard.h"
++#include "ui_pages.h"
++#include "ui_printer.h"
+ 
+-#define CMD_QUEUE_SIZE  20
+-#define CMD_RETRY_COUNT 3
++#define CMD_QUEUE_SIZE 20
+ 
+ typedef struct
+ {
+@@ -19,39 +21,48 @@ typedef struct
+   uint8_t count;    // count of commands in the queue
+ } GCODE_QUEUE;
+ 
+-typedef struct
+-{
+-  uint32_t line_number;    // line number used as matching key with value reported by mainboard on "Resend: " ACK message
+-  bool retry;              // flag set to "true" to trigger a command resend. Initially set to "false" (no need to resend)
+-  int8_t retry_attempts;   // remaining retry attempts. Initially set to default max value CMD_RETRY_COUNT
+-  GCODE_INFO gcode_info;   // command to resend
+-} GCODE_RETRY_INFO;
+-
+-typedef enum
+-{
+-  NO_WRITING = 0,
+-  TFT_WRITING,
+-  ONBOARD_WRITING
+-} WRITING_MODE;
+-
+ static GCODE_QUEUE cmdQueue;                    // command queue where commands to be sent are stored
+-static GCODE_RETRY_INFO cmdRetryInfo = {0};     // command retry info. Required COMMAND_CHECKSUM feature enabled in TFT
+ 
+ static char * cmd_ptr;
+ static uint8_t cmd_len;
+ static SERIAL_PORT_INDEX cmd_port_index;        // index of serial port originating the gcode
+ static uint8_t cmd_base_index;                  // base index in case the gcode has checksum ("Nxx " is present at the beginning of gcode)
+ static uint8_t cmd_index;
+-static WRITING_MODE writing_mode = NO_WRITING;  // writing mode. Used by M28 and M29
+-#ifdef SERIAL_PORT_2
+-  static FIL file;                              // used with writing mode
+-#endif
+ 
+ uint8_t getCmdQueueCount(void)
+ {
+   return cmdQueue.count;
+ }
+ 
++uint8_t getCmdQueueFree(void)
++{
++  return CMD_QUEUE_SIZE - cmdQueue.count;
++}
++
++// take our own commands out of the queue again, all for which "keep" says "false".
++// The commands from the other serial ports stay
++void keepCmds(bool (* keep)(const char * gcode))
++{
++  uint8_t count = 0;
++
++  for (uint8_t i = 0; i < cmdQueue.count; i++)
++  {
++    GCODE_INFO * info = &cmdQueue.queue[(cmdQueue.index_r + i) % CMD_QUEUE_SIZE];
++
++    if (info->port_index != PORT_1 || keep(info->gcode))
++    {
++      GCODE_INFO * place = &cmdQueue.queue[(cmdQueue.index_r + count++) % CMD_QUEUE_SIZE];
++
++      if (place != info)
++        *place = *info;
++    }
++  }
++
++  cmdQueue.count = count;
++  cmdQueue.index_w = (cmdQueue.index_r + count) % CMD_QUEUE_SIZE;
++  lineForget(keep);
++}
++
+ bool isPendingCmd(void)
+ {
+   return (infoHost.tx_count != 0);
+@@ -83,11 +94,6 @@ bool isEnqueuedCmd(const CMD cmd)
+   return false;
+ }
+ 
+-bool isCmdWritingMode(void)
+-{
+-  return (writing_mode != NO_WRITING);
+-}
+-
+ // common store gcode cmd on cmdQueue queue
+ static void commonStoreCmd(GCODE_QUEUE * pQueue, const char * format, va_list va)
+ {
+@@ -208,6 +214,7 @@ bool storeCmdFromUART(const CMD cmd, const SERIAL_PORT_INDEX portIndex)
+ void clearCmdQueue(void)
+ {
+   cmdQueue.count = cmdQueue.index_w = cmdQueue.index_r = 0;
++  lineForget(NULL);
+ }
+ 
+ // strip out any leading space from the passed command.
+@@ -250,23 +257,6 @@ static inline bool getCmd(void)
+   return (cmd_port_index == PORT_1);  // if gcode is originated by TFT (SERIAL_PORT), return "true"
+ }
+ 
+-static inline void getCmdFromCmdRetryInfo(void)
+-{
+-  cmd_ptr = cmdRetryInfo.gcode_info.gcode;
+-  cmd_port_index = cmdRetryInfo.gcode_info.port_index;
+-  cmd_len = strlen(cmd_ptr);
+-}
+-
+-static inline void setCmdRetryInfo(uint32_t lineNumber)
+-{
+-  cmdRetryInfo.line_number = lineNumber;          // set line number to the provided value
+-  cmdRetryInfo.retry = false;                     // set retry flag to "false" (no need to resend)
+-  cmdRetryInfo.retry_attempts = CMD_RETRY_COUNT;  // set retry attempts to default max value CMD_RETRY_COUNT
+-
+-  strncpy_no_pad(cmdRetryInfo.gcode_info.gcode, cmd_ptr, CMD_MAX_SIZE);  // copy command
+-  cmdRetryInfo.gcode_info.port_index = cmd_port_index;                   // copy port index
+-}
+-
+ // purge gcode cmd or send it to the printer and then remove it from cmdQueue queue
+ static bool sendCmd(bool purge, bool avoidTerminal)
+ {
+@@ -284,16 +274,9 @@ static bool sendCmd(bool purge, bool avoidTerminal)
+ 
+   if (!purge)  // if command is not purged, send it to printer
+   {
+-    // if the command under processing is from command queue and COMMAND_CHECKSUM feature is enabled,
+-    // apply line number and checksum and store the new gcode on the retry buffer
+-    if (!cmdRetryInfo.retry && GET_BIT(infoSettings.general_settings, INDEX_COMMAND_CHECKSUM) == 1)
+-      setCmdRetryInfo(addCmdLineNumberAndChecksum(cmd_ptr, cmd_base_index, &cmd_len));  // cmd_ptr and cmd_len are updated
+-
+-    // send or resend command
+-
+     UPD_TX_KPIS(cmd_len);  // debug monitoring KPI
+ 
+-    Serial_Put(SERIAL_PORT, cmd_ptr);
++    lineSend(&cmd_ptr[cmd_base_index], cmd_base_index != 0);  // with our own number and sum
+ 
+     setCurrentAckSrc(cmd_port_index);
+   }
+@@ -306,18 +289,10 @@ static bool sendCmd(bool purge, bool avoidTerminal)
+     Serial_Put(SERIAL_DEBUG_PORT, cmd_ptr);
+   #endif
+ 
+-  if (!cmdRetryInfo.retry)  // if the command under processing is from command queue, dequeue the command
+-  {
+-    cmdQueue.count--;
+-    cmdQueue.index_r = (cmdQueue.index_r + 1) % CMD_QUEUE_SIZE;
+-  }
+-  else  // if there is a pending command to resend
+-  {
+-    cmdRetryInfo.retry = false;     // disable command resend flag
+-    cmdRetryInfo.retry_attempts--;  // update remaining retry attempts
+-  }
++  cmdQueue.count--;
++  cmdQueue.index_r = (cmdQueue.index_r + 1) % CMD_QUEUE_SIZE;
+ 
+-  if (!avoidTerminal && MENU_IS(menuTerminal))
++  if (!avoidTerminal && uiShows(PAGE_TERMINAL))
+   {
+     if (purge)
+       terminalCache(purgeStr, strlen(purgeStr), cmd_port_index, SRC_TERMINAL_GCODE);
+@@ -388,131 +363,6 @@ static float cmd_float(void)
+   return strtod(&cmd_ptr[cmd_index], NULL);
+ }
+ 
+-#ifdef SERIAL_PORT_2
+-
+-static bool initRemoteTFT(void)
+-{
+-  // examples:
+-  //
+-  // "cmd_ptr" = "N1 M23 SD:/test/cap2.gcode*12\n"
+-  // "cmd_ptr" = "N1 M23 S /test/cap2.gcode*82\n"
+-  //
+-  // "infoFile.path" = "SD:/test/cap2.gcode"
+-
+-  // e.g. "N1 M23 SD:/test/cap2.gcode*12\n" -> "SD:/test/cap2.gcode*12\n"
+-  //
+-  if (cmd_seen_from(cmd_base_index, "SD:") || cmd_seen_from(cmd_base_index, "S "))
+-    infoFile.source = FS_TFT_SD;   // set source first
+-  else if (cmd_seen_from(cmd_base_index, "U:") || cmd_seen_from(cmd_base_index, "U "))
+-    infoFile.source = FS_TFT_USB;  // set source first
+-  else
+-    return false;
+-
+-  // present just to make the code robust. It should never be used printing from remote TFT media
+-  infoFile.onboardSource = BOARD_SD;
+-
+-  CMD path;  // temporary working buffer (cmd_ptr buffer must always remain unchanged)
+-
+-  // cmd_index was set by cmd_seen_from() function
+-  strcpy(path, &cmd_ptr[cmd_index]);  // e.g. "N1 M23 SD:/test/cap2.gcode*12\n" -> "/test/cap2.gcode*12\n"
+-  stripCmdChecksum(path);             // e.g. "/test/cap2.gcode*12\n" -> /test/cap2.gcode"
+-
+-  resetInfoFile();                  // then reset infoFile (source is restored)
+-  enterFolder(stripCmdHead(path));  // set path as last
+-
+-  return true;
+-}
+-
+-static bool openRemoteTFT(bool writingMode)
+-{
+-  bool open = false;
+-
+-  Serial_Forward(cmd_port_index, "echo:Now fresh file: ");
+-  Serial_Forward(cmd_port_index, infoFile.path);
+-  Serial_Forward(cmd_port_index, "\n");
+-
+-  if (!writingMode)  // if reading mode
+-  {
+-    // mount FS and open the file (infoFile.source and infoFile.path are used)
+-    if (mountFS() == true && f_open(&file, infoFile.path, FA_OPEN_EXISTING | FA_READ) == FR_OK)
+-    {
+-      char buf[10];
+-
+-      sprintf(buf, "%d", f_size(&file));
+-      f_close(&file);
+-
+-      Serial_Forward(cmd_port_index, "File opened: ");
+-      Serial_Forward(cmd_port_index, infoFile.path);
+-      Serial_Forward(cmd_port_index, " Size: ");
+-      Serial_Forward(cmd_port_index, buf);
+-      Serial_Forward(cmd_port_index, "\nFile selected\n");
+-
+-      open = true;
+-    }
+-  }
+-  else  // if writing mode
+-  {
+-    // mount FS and open the file (infoFile.source and infoFile.path are used)
+-    if (mountFS() == true && f_open(&file, infoFile.path, FA_OPEN_ALWAYS | FA_WRITE) == FR_OK)
+-    {
+-      Serial_Forward(cmd_port_index, "Writing to file: ");
+-      Serial_Forward(cmd_port_index, infoFile.path);
+-      Serial_Forward(cmd_port_index, "\n");
+-
+-      open = true;
+-    }
+-  }
+-
+-  if (!open)
+-  {
+-    Serial_Forward(cmd_port_index, "open failed, File: ");
+-    Serial_Forward(cmd_port_index, infoFile.path);
+-    Serial_Forward(cmd_port_index, "\n");
+-  }
+-
+-  Serial_Forward(cmd_port_index, "ok\n");
+-
+-  return open;
+-}
+-
+-static inline void writeRemoteTFT(void)
+-{
+-  // examples:
+-  //
+-  // "cmd_ptr" = "N1 G28*18\n"
+-  // "cmd_ptr" = "N2 G29*16\n"
+-  // "cmd_ptr" = "N3 M29*27\n"
+-
+-  // if M29, stop writing mode. cmd_index (used by cmd_value() function) was set by sendQueueCmd() function
+-  if (cmd_ptr[cmd_base_index] == 'M' && cmd_value() == 29)  // e.g. "N3 M29*27\n" -> "M29*27\n"
+-  {
+-    f_close(&file);
+-
+-    Serial_Forward(cmd_port_index, "Done saving file.\n");
+-
+-    writing_mode = NO_WRITING;
+-  }
+-  else
+-  {
+-    UINT br;
+-    CMD cmd;  // temporary working buffer (cmd_ptr buffer must always remain unchanged)
+-
+-    strcpy(cmd, &cmd_ptr[cmd_base_index]);  // e.g. "N1 G28*18\n" -> "G28*18\n"
+-    stripCmdChecksum(cmd);                  // e.g. "G28*18\n" -> "G28"
+-
+-    f_write(&file, cmd, strlen(cmd), &br);
+-
+-    // "\n" is always removed by stripCmdChecksum() function even if there is no checksum,
+-    // so we need to write it on file separately
+-    f_write(&file, "\n", 1, &br);
+-    f_sync(&file);
+-  }
+-
+-  Serial_Forward(cmd_port_index, "ok\n");
+-}
+-
+-#endif  // SERIAL_PORT_2
+-
+ static void setHeatingWaiting(uint8_t index)
+ {
+   if (cmd_seen('R'))
+@@ -533,43 +383,13 @@ static void syncTargetTemp(uint8_t index)
+   if (cmd_seen('S'))
+   {
+     temp = cmd_value();
++    printGuardOwnTarget(index, temp);
+ 
+     if (temp != heatGetTargetTemp(index))
+       heatSetTargetTemp(index, temp, FROM_CMD);
+   }
+ }
+ 
+-void handleCmdLineNumberMismatch(const uint32_t lineNumber)
+-{
+-  // if no buffered command with the requested line number is found or it is found but the maximum number of retry
+-  // attempts is reached, reset the line number with M110 just to try to avoid further retransmission requests for
+-  // the same line number or for any out of synch command already sent to the mainboard (e.g. in case ADVANCED_OK
+-  // feature is enabled in TFT)
+-  if (cmdRetryInfo.line_number != lineNumber || cmdRetryInfo.retry_attempts == 0)
+-  {
+-    if (getCmdLineNumberBase() != lineNumber)  // if notification not already displayed for the same line number
+-    {
+-      char msgText[MAX_MSG_LENGTH];
+-
+-      snprintf(msgText, MAX_MSG_LENGTH, "line: cur=%lu, exp=%lu", cmdRetryInfo.line_number, lineNumber);
+-
+-      addNotification(DIALOG_TYPE_ERROR, "Cmd not found", msgText, false);
+-    }
+-
+-    setCmdLineNumberBase(lineNumber);  // set base line number of next command sent by the TFT to the requested line number
+-
+-    CMD cmd;
+-
+-    sprintf(cmd, "M110 N%lu", lineNumber);
+-
+-    sendEmergencyCmd(cmd);  // immediately send M110 command to set new base line number on mainboard
+-  }
+-  else  // if a command with the requested line number is present in the buffer and
+-  {     // not already resent for the maximum retry attempts, mark it as to be sent
+-    cmdRetryInfo.retry = true;
+-  }
+-}
+-
+ // check if the received gcode is an emergency command or not
+ // (M108, M112, M410, M524, M876) and parse it accordingly.
+ // Otherwise, store the gcode on command queue
+@@ -631,54 +451,22 @@ void sendEmergencyCmd(const CMD emergencyCmd, const SERIAL_PORT_INDEX portIndex)
+ 
+   setCurrentAckSrc(portIndex);
+ 
+-  if (MENU_IS(menuTerminal))
++  if (uiShows(PAGE_TERMINAL))
+     terminalCache(emergencyCmd, cmdLen, portIndex, SRC_TERMINAL_GCODE);
+ }
+ 
+ // parse and send gcode cmd in cmdQueue queue
+ void sendQueueCmd(void)
+ {
+-  // if no gcode tx slot available, or no gcode in command queue and no pending command retry,
++  // if no gcode tx slot available, or no gcode in command queue, or a lost line comes first,
+   // or no minimum delay for next sending is elapsed, nothing to do
+-  if (infoHost.tx_slots == 0 || (cmdQueue.count == 0 && !cmdRetryInfo.retry) || InfoHost_IsCmdDelayElapsed())
++  if (infoHost.tx_slots == 0 || cmdQueue.count == 0 || lineRepairs() || InfoHost_IsCmdDelayElapsed())
+     return;
+ 
+   bool avoid_terminal = false;
+ 
+-  if (cmdRetryInfo.retry)  // if there is a pending command to resend
+-  {
+-    getCmdFromCmdRetryInfo();  // retrieve gcode from cmdRetryInfo
+-
+-    goto send_cmd;  // send the command
+-  }
+-
+   bool fromTFT = getCmd();  // retrieve leading gcode in the queue and check if it is originated by TFT or other hosts
+ 
+-  #ifdef SERIAL_PORT_2
+-    if (writing_mode != NO_WRITING)  // if writing mode (previously triggered by M28)
+-    {
+-      if (fromTFT)  // ignore any command from TFT media
+-      {
+-        sendCmd(true, avoid_terminal);  // skip the command
+-      }
+-      else if (writing_mode == TFT_WRITING)  // if the command is from remote to TFT media
+-      {
+-        writeRemoteTFT();
+-
+-        sendCmd(true, avoid_terminal);  // skip the command
+-      }
+-      else  // otherwise, if the command is from remote to onboard media
+-      {
+-        if (cmd_ptr[cmd_base_index] == 'M' && cmd_value() == 29)  // if M29, stop writing mode
+-          writing_mode = NO_WRITING;
+-
+-        goto send_cmd;  // send the command
+-      }
+-
+-      return;
+-    }
+-  #endif
+-
+   switch (cmd_ptr[cmd_base_index])
+   {
+     // parse M-codes
+@@ -690,7 +478,7 @@ void sendQueueCmd(void)
+           if (isPrinting() && infoMachineSettings.firmwareType != FW_REPRAPFW)  // abort printing by "M0" in RepRapFirmware
+           {
+             // pause if printing from TFT media and purge M0/M1 command
+-            if (infoFile.source < FS_ONBOARD_MEDIA)
++            if (infoFile.source < FS_REMOTE_HOST)
+             {
+               sendCmd(true, avoid_terminal);
+               pausePrint(true, PAUSE_M0);
+@@ -712,75 +500,6 @@ void sendQueueCmd(void)
+           break;
+ 
+         #ifdef SERIAL_PORT_2
+-          case 20:  // M20
+-            if (!fromTFT)
+-            {
+-              if (initRemoteTFT())  // examples: "M20 SD:/test\n", "M20 S /test\n"
+-              {
+-                Serial_Forward(cmd_port_index, "Begin file list\n");
+-
+-                // then mount FS and scan for files (infoFile.source and infoFile.path are used)
+-                if (mountFS() == true && scanPrintFiles() == true)
+-                {
+-                  for (uint16_t i = 0; i < infoFile.fileCount; i++)
+-                  {
+-                    Serial_Forward(cmd_port_index, infoFile.file[i]);
+-                    Serial_Forward(cmd_port_index, "\n");
+-                  }
+-
+-                  for (uint16_t i = 0; i < infoFile.folderCount; i++)
+-                  {
+-                    Serial_Forward(cmd_port_index, "/");
+-                    Serial_Forward(cmd_port_index, infoFile.folder[i]);
+-                    Serial_Forward(cmd_port_index, "/\n");
+-                  }
+-                }
+-
+-                Serial_Forward(cmd_port_index, "End file list\nok\n");
+-
+-                sendCmd(true, avoid_terminal);
+-                return;
+-              }
+-            }
+-            break;
+-
+-          case 23:  // M23
+-            if (!fromTFT)
+-            {
+-              if (initRemoteTFT())  // examples: "M23 SD:/test/cap2.gcode\n", "M23 S /test/cap2.gcode\n"
+-              {
+-                openRemoteTFT(false);
+-
+-                sendCmd(true, avoid_terminal);
+-                return;
+-              }
+-            }
+-            break;
+-
+-          case 24:  // M24
+-            if (!fromTFT)
+-            {
+-              // NOTE: If the file was selected (with M23) from onboard media, infoFile.source will be set to
+-              //       FS_ONBOARD_MEDIA_REMOTE by the startPrintingFromRemoteHost() function called in
+-              //       Mainboard_AckHandler.c during M23 ACK parsing
+-
+-              if (infoFile.source < FS_ONBOARD_MEDIA)  // if a file was selected from TFT media with M23
+-              {
+-                // firstly purge the gcode to avoid a possible reprocessing or infinite nested loop in
+-                // case the function loopProcess() is invoked by the following function pausePrint()
+-                sendCmd(true, avoid_terminal);
+-
+-                if (!isPrinting())  // if not printing, start a new print and open Printing menu
+-                  startPrinting();
+-                else                // if printing, resume the print, in case it is paused, or continue to print
+-                  pausePrint(false, PAUSE_NORMAL);
+-
+-                Serial_Forward(cmd_port_index, "ok\n");
+-                return;
+-              }
+-            }
+-            break;
+-
+           case 25:   // M25
+           case 125:  // M125
+           case 524:  // M524
+@@ -804,25 +523,12 @@ void sendQueueCmd(void)
+             break;
+ 
+           case 27:  // M27
+-            if (rrfStatusIsMacroBusy())
+-            {
+-              sendCmd(true, avoid_terminal);
+-              return;
+-            }
+-
+             if (!fromTFT)
+             {
+               if (isPrintingFromTFT())  // if printing from TFT media
+               {
+                 char buf[60];
+ 
+-                if (cmd_seen('C'))
+-                {
+-                  Serial_Forward(cmd_port_index, "Current file: ");
+-                  Serial_Forward(cmd_port_index, infoFile.path);
+-                  Serial_Forward(cmd_port_index, ".\n");
+-                }
+-
+                 sprintf(buf, "%s printing byte %d/%d\n", (infoFile.source == FS_TFT_SD) ? "TFT SD" : "TFT USB", getPrintDataCur(), getPrintDataSize());
+                 Serial_Forward(cmd_port_index, buf);
+                 Serial_Forward(cmd_port_index, "ok\n");
+@@ -831,70 +537,8 @@ void sendQueueCmd(void)
+                 return;
+               }
+             }
+-            else
+-            {
+-              printClearSendingWaiting();
+-            }
+-            break;
+-
+-          case 28:  // M28
+-            if (!fromTFT)
+-            {
+-              if (initRemoteTFT())  // examples: "M28 SD:/test/cap2.gcode\n", "M28 S /test/cap2.gcode\n"
+-              {
+-                if (openRemoteTFT(true))  // if file was successfully open, switch to TFT writing mode
+-                {
+-                  writing_mode = TFT_WRITING;
+-                  setReminderMsg(LABEL_LISTENING, SYS_STATUS_LISTENING);
+-                }
+-
+-                sendCmd(true, avoid_terminal);
+-                return;
+-              }
+-              else  // if it's a request to onboard media, switch to onboard writing mode and forward the command to onboard
+-              {
+-                writing_mode = ONBOARD_WRITING;
+-                setReminderMsg(LABEL_LISTENING, SYS_STATUS_LISTENING);
+-              }
+-            }
+-            break;
+-
+-          case 29:  // M29
+-            if (!fromTFT)
+-            {
+-              // NOTE: this scenario is reachable only if not already in writing mode (no M28 was previously received).
+-              //       So, we only need to send back and ACK message
+-
+-              Serial_Forward(cmd_port_index, "ok\n");
+-              sendCmd(true, avoid_terminal);
+-              return;
+-            }
+-            break;
+-
+-          case 30:  // M30
+-            if (!fromTFT)
+-            {
+-              if (initRemoteTFT())  // examples: "M30 SD:/test/cap2.gcode\n", "M30 S /test/cap2.gcode\n"
+-              {
+-                // then mount FS and delete the file (infoFile.source and infoFile.path are used)
+-                if (mountFS() == true && f_unlink(infoFile.path) == FR_OK)
+-                  Serial_Forward(cmd_port_index, "File deleted: ");
+-                else
+-                  Serial_Forward(cmd_port_index, "Deletion failed, File: ");
+-
+-                Serial_Forward(cmd_port_index, infoFile.path);
+-                Serial_Forward(cmd_port_index, ".\nok\n");
+-
+-                sendCmd(true, avoid_terminal);
+-                return;
+-              }
+-            }
+             break;
+ 
+-          case 98:  // M98 RRF macro execution, do not wait for it to complete
+-            sendCmd(false, avoid_terminal);
+-            return;
+-
+           case 115:  // M115
+             if (!fromTFT && cmd_seen_from(cmd_base_index, "TFT"))  // "M115 TFT"
+             {
+@@ -944,10 +588,6 @@ void sendQueueCmd(void)
+             break;
+           }
+ 
+-        #else  // not SERIAL_PORT_2
+-          case 27:  // M27
+-            printClearSendingWaiting();
+-            break;
+         #endif  // SERIAL_PORT_2
+ 
+         case 73:  // M73
+@@ -973,16 +613,6 @@ void sendQueueCmd(void)
+           }
+           break;
+ 
+-        #ifdef PS_ON_PIN
+-          case 80:  // M80
+-            PS_ON_On();
+-            break;
+-
+-          case 81:  // M81
+-            PS_ON_Off();
+-            break;
+-        #endif
+-
+         case 82:  // M82
+           coordinateSetRelativeExtruder(false);
+           break;
+@@ -993,12 +623,6 @@ void sendQueueCmd(void)
+ 
+         case 105:  // M105
+         case 155:  // M155
+-          if (rrfStatusIsMacroBusy())
+-          {
+-            sendCmd(true, avoid_terminal);
+-            return;
+-          }
+-
+           if (fromTFT)
+           {
+             heatClearSendingWaiting();
+@@ -1027,7 +651,11 @@ void sendQueueCmd(void)
+           if (fromTFT)
+           {
+             if (GET_BIT(infoSettings.general_settings, INDEX_EMULATED_M109_M190) == 0)  // if emulated M109 / M190 is disabled
++            {
++              if (cmd_seen('S') || cmd_seen('R')) printGuardOwnTarget(heatGetCurrentHotend(), cmd_value());
++
+               break;
++            }
+ 
+             cmd_ptr[cmd_base_index + 3] = '4';  // avoid to send M109 to Marlin, send M104
+             setHeatingWaiting(cmd_seen('T') ? cmd_value() : heatGetCurrentHotend());
+@@ -1040,19 +668,11 @@ void sendQueueCmd(void)
+           }
+           break;
+ 
+-        case 110:  // M110
+-          setCmdLineNumberBase(cmd_seen('N') ? (uint32_t) cmd_value() : 0);
+-          break;
+-
+         case 114:  // M114
+           if (fromTFT)
+           {
+             if (!cmd_seen('E'))
+               coordinateQueryClearSendingWaiting();
+-            #ifdef FIL_RUNOUT_PIN
+-              else
+-                FIL_PosE_ClearSendingWaiting();
+-            #endif
+           }
+           break;
+ 
+@@ -1086,10 +706,7 @@ void sendQueueCmd(void)
+             stripCmdChecksum(rawMsg);
+             msgText = stripCmdHead(rawMsg);
+ 
+-            statusSetMsg("M117", msgText);
+-
+-            if (MENU_IS_NOT(menuStatus))
+-              addToast(DIALOG_TYPE_INFO, msgText);
++            addToast(DIALOG_TYPE_INFO, msgText);
+           }
+           break;
+ 
+@@ -1097,7 +714,11 @@ void sendQueueCmd(void)
+           if (fromTFT)
+           {
+             if (GET_BIT(infoSettings.general_settings, INDEX_EMULATED_M109_M190) == 0)  // if emulated M109 / M190 is disabled
++            {
++              if (cmd_seen('S') || cmd_seen('R')) printGuardOwnTarget(BED, cmd_value());
++
+               break;
++            }
+ 
+             cmd_ptr[cmd_base_index + 2] = '4';  // avoid to send M190 to Marlin, send M140
+             setHeatingWaiting(BED);
+@@ -1124,98 +745,6 @@ void sendQueueCmd(void)
+           }
+           break;
+ 
+-        case 200:  // M200 filament diameter
+-        {
+-          if (cmd_seen('S')) setParameter(P_FILAMENT_DIAMETER, 0, cmd_float());
+-
+-          uint8_t i = (cmd_seen('T')) ? cmd_value() : 0;
+-
+-          if (cmd_seen('D')) setParameter(P_FILAMENT_DIAMETER, 1 + i, cmd_float());
+-
+-          if (infoMachineSettings.firmwareType == FW_SMOOTHIEWARE)
+-          {
+-            // filament_diameter > 0.01 to enable volumetric extrusion. Otherwise (<= 0.01), disable volumetric extrusion
+-            setParameter(P_FILAMENT_DIAMETER, 0, getParameter(P_FILAMENT_DIAMETER, 1) > 0.01f ? 1 : 0);
+-          }
+-          break;
+-        }
+-
+-        case 92:   // M92 axis steps-per-unit (steps/mm)
+-        case 201:  // M201 max acceleration (units/s2)
+-        case 203:  // M203 max feedrate (units/s)
+-        {
+-          PARAMETER_NAME param = P_STEPS_PER_MM;  // default value
+-
+-          // using consecutive "if" instead of "if else if" on the following two lines just to reduce code
+-          // instead of optimizing performance (code typically not executed during a print)
+-          if (cmd_value() == 201) param = P_MAX_ACCELERATION;
+-          if (cmd_value() == 203) param = P_MAX_FEED_RATE;
+-
+-          if (cmd_seen('X')) setParameter(param, AXIS_INDEX_X, cmd_float());
+-          if (cmd_seen('Y')) setParameter(param, AXIS_INDEX_Y, cmd_float());
+-          if (cmd_seen('Z')) setParameter(param, AXIS_INDEX_Z, cmd_float());
+-
+-          uint8_t i = (cmd_seen('T')) ? cmd_value() : 0;
+-
+-          if (cmd_seen('E')) setParameter(param, AXIS_INDEX_E0 + i, cmd_float());
+-          break;
+-        }
+-
+-        case 204:  // M204 acceleration (units/s2)
+-          if (cmd_seen('P')) setParameter(P_ACCELERATION, 0, cmd_float());
+-          if (cmd_seen('R')) setParameter(P_ACCELERATION, 1, cmd_float());
+-          if (cmd_seen('T')) setParameter(P_ACCELERATION, 2, cmd_float());
+-          break;
+-
+-        case 205:  // M205 advanced settings
+-          if (cmd_seen('X')) setParameter(P_JERK, AXIS_INDEX_X, cmd_float());
+-          if (cmd_seen('Y')) setParameter(P_JERK, AXIS_INDEX_Y, cmd_float());
+-          if (cmd_seen('Z')) setParameter(P_JERK, AXIS_INDEX_Z, cmd_float());
+-          if (cmd_seen('E')) setParameter(P_JERK, AXIS_INDEX_E0, cmd_float());
+-          if (cmd_seen('J')) setParameter(P_JUNCTION_DEVIATION, 0, cmd_float());
+-          break;
+-
+-        case 206:  // M206 home offset
+-        case 218:  // M218 hotend offset
+-        case 851:  // M851 probe offset
+-        {
+-          PARAMETER_NAME param = P_HOME_OFFSET;  // default value
+-
+-          // using consecutive "if" instead of "if else if" on the following two lines just to reduce code
+-          // instead of optimizing performance (code typically not executed during a print)
+-          if (cmd_value() == 218) param = P_HOTEND_OFFSET;
+-          if (cmd_value() == 851) param = P_PROBE_OFFSET;
+-
+-          if (cmd_seen('X')) setParameter(param, AXIS_INDEX_X, cmd_float());
+-          if (cmd_seen('Y')) setParameter(param, AXIS_INDEX_Y, cmd_float());
+-          if (cmd_seen('Z')) setParameter(param, AXIS_INDEX_Z, cmd_float());
+-          break;
+-        }
+-
+-        case 207:  // M207 FW retraction
+-        case 208:  // M208 FW recover
+-        {
+-          PARAMETER_NAME param = (cmd_value() == 207) ? P_FWRETRACT : P_FWRECOVER;
+-
+-          if (cmd_seen('S')) setParameter(param, 0, cmd_float());
+-          if (cmd_seen('W')) setParameter(param, 1, cmd_float());
+-          if (cmd_seen('F')) setParameter(param, 2, cmd_float());
+-
+-          if (param == P_FWRETRACT)
+-          {
+-            if (cmd_seen('Z')) setParameter(param, 3, cmd_float());
+-          }
+-          else  // P_FWRECOVER
+-          {
+-            if (cmd_seen('R')) setParameter(param, 3, cmd_float());
+-          }
+-          break;
+-        }
+-
+-        case 209:  // M209 auto retract
+-          if (cmd_seen('S')) setParameter(P_AUTO_RETRACT, 0, cmd_float());
+-          break;
+-
+         case 220:  // M220
+           if (cmd_seen('S'))
+             speedSetCurrentPercent(0, cmd_value());
+@@ -1259,114 +788,10 @@ void sendQueueCmd(void)
+           }
+         #endif
+ 
+-        case 301:  // Hotend PID
+-        case 304:  // Bed PID
+-        {
+-          PARAMETER_NAME param = (cmd_value() == 301) ? P_HOTEND_PID : P_BED_PID;
+-
+-          if (cmd_seen('P')) setParameter(param, 0, cmd_float());
+-          if (cmd_seen('I')) setParameter(param, 1, cmd_float());
+-          if (cmd_seen('D')) setParameter(param, 2, cmd_float());
+-          break;
+-        }
+-
+-        case 306:  // M306
+-          if (getMpcTuningStatus() == REQUESTED && cmd_seen('T'))  // only if requested by GUI
+-            setMpcTuningStatus(STARTED);
+-          break;
+-
+-        case 355:  // M355
+-          if (cmd_seen('S'))
+-            caseLightSetState(cmd_value() > 0);
+-
+-          if (cmd_seen('P'))
+-            caseLightSetPercent(cmd_value());
+-          break;
+-
+-        case 376:  // M376 (RepRap firmware)
+-          if (infoMachineSettings.firmwareType == FW_REPRAPFW && cmd_seen('H'))
+-            setParameter(P_ABL_STATE, 1, cmd_float());
+-          break;
+-
+-        case 292:  // M292
+-        case 408:  // M408
+-          // RRF does not send "ok" while executing M98
+-          if (rrfStatusIsMacroBusy())
+-          {
+-            sendCmd(false, avoid_terminal);
+-            return;
+-          }
+-          break;
+-
+-        //case 420:  // M420
+-        //  // ABL state and Z fade height will be set through parsACK.c after receiving confirmation
+-        //  // message from the printer to prevent wrong state and/or value in case of error
+-        //  break;
+-
+-        case 593:  // M593 Input Shaping (only for Marlin)
+-        {
+-          if (infoMachineSettings.firmwareType == FW_MARLIN)
+-          {
+-            // M593 accepts its parameters in any order,
+-            // if both X and Y axis are missing than the rest
+-            // of the parameters are referring to each axis
+-
+-            enum
+-            {
+-              SET_NONE = 0B00,
+-              SET_X = 0B01,
+-              SET_Y = 0B10,
+-              SET_BOTH = 0B11
+-            } setAxis = SET_NONE;
+-
+-            float pValue;
+-
+-            if (cmd_seen('X')) setAxis |= SET_X;
+-            if (cmd_seen('Y')) setAxis |= SET_Y;
+-            if (setAxis == SET_NONE) setAxis = SET_BOTH;
+-
+-            if (cmd_seen('F'))
+-            {
+-              pValue = cmd_float();
+-
+-              if (setAxis & SET_X) setParameter(P_INPUT_SHAPING, 0, pValue);
+-              if (setAxis & SET_Y) setParameter(P_INPUT_SHAPING, 2, pValue);
+-            }
+-
+-            if (cmd_seen('D'))
+-            {
+-              pValue = cmd_float();
+-
+-              if (setAxis & SET_X) setParameter(P_INPUT_SHAPING, 1, pValue);
+-              if (setAxis & SET_Y) setParameter(P_INPUT_SHAPING, 3, pValue);
+-            }
+-          }
+-        }
+-
+-        case 569:  // M569 TMC stepping mode
+-        {
+-          float isStealthChop = (cmd_seen('S')) ? cmd_value() : 0;  // integer type value also casted to float type
+-          int8_t stepperIndex = (cmd_seen('I')) ? cmd_value() : 0;
+-
+-          // if index is missing or set to -1 (meaning all indexes) then it must be converted to 0
+-          // to make sure array index is never negative
+-          if (stepperIndex < 0)
+-            stepperIndex = 0;
+-
+-          if (cmd_seen('X')) setParameter(P_STEALTH_CHOP, STEPPER_INDEX_X + stepperIndex, isStealthChop);
+-          if (cmd_seen('Y')) setParameter(P_STEALTH_CHOP, STEPPER_INDEX_Y + stepperIndex, isStealthChop);
+-          if (cmd_seen('Z')) setParameter(P_STEALTH_CHOP, STEPPER_INDEX_Z + stepperIndex, isStealthChop);
+-
+-          stepperIndex = (cmd_seen('T')) ? cmd_value() : 0;
+-
+-          // if index is missing or set to -1 (meaning all indexes) then it must be converted to 0
+-          // to make sure array index is never negative
+-          if (stepperIndex < 0)
+-            stepperIndex = 0;
+-
+-          if (cmd_seen('E')) setParameter(P_STEALTH_CHOP, STEPPER_INDEX_E0 + stepperIndex, isStealthChop);
++        case 486:  // M486 parts of the print
++          if (fromTFT)
++            uiPartSent(&cmd_ptr[cmd_base_index]);
+           break;
+-        }
+ 
+         case 600:  // M600 filament change
+         #ifdef NOZZLE_PAUSE_M601
+@@ -1385,95 +810,12 @@ void sendQueueCmd(void)
+           }
+           break;
+ 
+-        case 665:  // Delta configuration / Delta tower angle
+-        case 666:  // Delta endstop adjustments
+-        {
+-          PARAMETER_NAME param = (cmd_value() == 665) ? P_DELTA_TOWER_ANGLE : P_DELTA_ENDSTOP;
+-
+-          if (param < P_DELTA_ENDSTOP)  // options not supported by M666
+-          {
+-            if (cmd_seen('H')) setParameter(P_DELTA_CONFIGURATION, 0, cmd_float());
+-            if (cmd_seen('S')) setParameter(P_DELTA_CONFIGURATION, 1, cmd_float());
+-            if (cmd_seen('R')) setParameter(P_DELTA_CONFIGURATION, 2, cmd_float());
+-            if (cmd_seen('L')) setParameter(P_DELTA_CONFIGURATION, 3, cmd_float());
+-            if (cmd_seen('A')) setParameter(P_DELTA_DIAGONAL_ROD, AXIS_INDEX_X, cmd_float());
+-            if (cmd_seen('B')) setParameter(P_DELTA_DIAGONAL_ROD, AXIS_INDEX_Y, cmd_float());
+-            if (cmd_seen('C')) setParameter(P_DELTA_DIAGONAL_ROD, AXIS_INDEX_Z, cmd_float());
+-          }
+-
+-          if (cmd_seen('X')) setParameter(param, AXIS_INDEX_X, cmd_float());
+-          if (cmd_seen('Y')) setParameter(param, AXIS_INDEX_Y, cmd_float());
+-          if (cmd_seen('Z')) setParameter(param, AXIS_INDEX_Z, cmd_float());
+-          break;
+-        }
+-
+-        case 710:  // M710 controller fan
+-          if (cmd_seen('S'))
+-            fanSetCurrentSpeed(MAX_COOLING_FAN_COUNT, cmd_value());
+-
+-          if (cmd_seen('I'))
+-            fanSetCurrentSpeed(MAX_COOLING_FAN_COUNT + 1, cmd_value());
+-
+-          if (fromTFT)
+-            ctrlFanQueryClearSendingWaiting();
+-          break;
+-
+-        case 900:  // M900 linear advance factor
+-        {
+-          uint8_t i = 0;
+-
+-          if (cmd_seen('T')) i = cmd_value();
+-          if (cmd_seen('K')) setParameter(P_LIN_ADV, i, cmd_float());
+-          break;
+-        }
+-
+-        case 906:  // M906 stepper motor current
+-        case 913:  // M913 TMC hybrid threshold speed
+-        case 914:  // M914 TMC bump sensitivity
+-        {
+-          PARAMETER_NAME param = P_CURRENT;  // default value
+-
+-          // using consecutive "if" instead of "if else if" on the following two lines just to reduce code
+-          // instead of optimizing performance (code typically not executed during a print)
+-          if (cmd_value() == 913) param = P_HYBRID_THRESHOLD;
+-          if (cmd_value() == 914) param = P_BUMPSENSITIVITY;
+-
+-          int8_t stepperIndex = (cmd_seen('I')) ? cmd_value() : 0;
+-
+-          // if index is missing or set to -1 (meaning all indexes) then it must be converted to 0
+-          // to make sure array index is never negative
+-          if (stepperIndex < 0)
+-            stepperIndex = 0;
+-
+-          // for M913 and M914, provided index is:
+-          //   1->"X1", 2->"X2", 1->"Y1", 2->"Y2", 1->"Z1", 2->"Z2", 3->"Z3", 4->"Z4"
+-          // and it must be converted to:
+-          //   0->"X1", 1->"X2", 0->"Y1", 1->"Y2", 0->"Z1", 1->"Z2", 2->"Z3", 3->"Z4"
+-          // to make sure array index is properly accessed
+-          if (param > P_CURRENT && stepperIndex > 0)
+-            stepperIndex--;
+-
+-          if (cmd_seen('X')) setParameter(param, STEPPER_INDEX_X + stepperIndex, cmd_value());
+-          if (cmd_seen('Y')) setParameter(param, STEPPER_INDEX_Y + stepperIndex, cmd_value());
+-          if (cmd_seen('Z')) setParameter(param, STEPPER_INDEX_Z + stepperIndex, cmd_value());
+-
+-          if (param < P_BUMPSENSITIVITY)  // T and E options not supported by M914
+-          {
+-            stepperIndex = (cmd_seen('T')) ? cmd_value() : 0;
+-
+-            // if index is missing or set to -1 (meaning all indexes) then it must be converted to 0
+-            // to make sure array index is never negative
+-            if (stepperIndex < 0)
+-              stepperIndex = 0;
+-
+-            if (cmd_seen('E')) setParameter(param, STEPPER_INDEX_E0 + stepperIndex, cmd_value());
+-          }
+-          break;
+-        }
+       }
+       break;  // end parsing M-codes
+ 
+     case 'G':
++      printGuardOwnGcode(cmd_value());
++
+       switch (cmd_value())
+       {
+         case 0:  // G0
+@@ -1484,7 +826,10 @@ void sendQueueCmd(void)
+           for (AXIS i = X_AXIS; i < TOTAL_AXIS; i++)
+           {
+             if (cmd_seen(axisID[i]))
++            {
+               coordinateSetAxisTarget(i, cmd_float());
++              printGuardAxisSent(i);
++            }
+           }
+ 
+           if (cmd_seen('F'))
+@@ -1500,42 +845,6 @@ void sendQueueCmd(void)
+             storeCmd("M420\n");  // check bed leveling state
+           break;
+ 
+-        #if BED_LEVELING_TYPE > 0  // if bed leveling is enabled
+-          case 29:  // G29
+-            if (infoMachineSettings.firmwareType == FW_REPRAPFW)
+-            {
+-              if (cmd_seen('S'))
+-              {
+-                uint8_t v = cmd_value();
+-
+-                if (v == 1 || v == 2)
+-                  setParameter(P_ABL_STATE, 0, v & 1U);  // value will be 1 if v == 1, 0 if v == 2
+-              }
+-            }
+-            #if BED_LEVELING_TYPE == 4  // if UBL
+-              else if (infoMachineSettings.firmwareType == FW_MARLIN)
+-              {
+-                // if (cmd_seen('A'))
+-                // {
+-                //   setParameter(P_ABL_STATE, 0, 1);
+-                //   storeCmd("M117 UBL active\n");
+-                // }
+-                // else if (cmd_seen('D'))
+-                // {
+-                //   setParameter(P_ABL_STATE, 0, 0);
+-                //   storeCmd("M117 UBL inactive\n");
+-                // }
+-                /*
+-                   Bed leveling state will be set through "parsACK.c" after receiving confirmation
+-                   message from the printer to prevent wrong state and/or value in case of error
+-                */
+-
+-                if (cmd_seen('A') || cmd_seen('D')) storeCmd("M420\n");  // check bed leveling state
+-              }
+-            #endif
+-          break;
+-        #endif
+-
+         case 90:  // G90, set absolute position mode, in Marlin this includes the extruder position unless overridden by M83
+           coordinateSetRelative(false);
+ 
+@@ -1564,11 +873,8 @@ void sendQueueCmd(void)
+             if (cmd_seen(axisID[i]))
+             {
+               coordinateSetAxisTarget(i, cmd_float());
++              printGuardAxisSent(i);
+ 
+-              #ifdef FIL_RUNOUT_PIN
+-                if (i == E_AXIS)  // reset SFS status. Avoid false Filament runout caused by G92 resetting E-axis position
+-                  FIL_SFS_SetAlive(true);
+-              #endif
+             }
+           }
+ 
+@@ -1585,7 +891,6 @@ void sendQueueCmd(void)
+       break;
+   }  // end parsing cmd
+ 
+-send_cmd:
+   // if command was sent:
+   //   - if TFT is connected, update tx slots and tx count
+   //   - if TFT is not connected, consider the command as an out of band message
+diff --git a/TFT/src/User/API/Mainboard_CmdHandler.h b/TFT/src/User/API/Mainboard_CmdHandler.h
+index 2a803ca..729b969 100644
+--- a/TFT/src/User/API/Mainboard_CmdHandler.h
++++ b/TFT/src/User/API/Mainboard_CmdHandler.h
+@@ -21,20 +21,20 @@ typedef char CMD[CMD_MAX_SIZE];
+ // called by loopPrintFromTFT() and menuMonitoring() (available in menuNotification() only
+ // if DEBUG_MONITORING is enabled in Configuration.h)
+ uint8_t getCmdQueueCount(void);
++uint8_t getCmdQueueFree(void);
++void keepCmds(bool (* keep)(const char * gcode));  // takes our own waiting commands out again if "keep" says "false"
+ 
+ bool isPendingCmd(void);            // if pending gcode
+ bool isFullCmdQueue(void);
+ bool isIdleCmdQueue(void);          // if empty command queue and no pending gcode
+ bool isNotEmptyCmdQueue(void);      // if not empty command queue or no available gcode tx slot
+ bool isEnqueuedCmd(const CMD cmd);  // if gcode is already enqueued on command queue
+-bool isCmdWritingMode(void);
+ 
+ bool storeCmd(const char * format, ...);
+ void mustStoreCmd(const char * format, ...);
+ void mustStoreScript(const char * format, ...);
+ bool storeCmdFromUART(const CMD cmd, const SERIAL_PORT_INDEX portIndex);
+ void clearCmdQueue(void);
+-void handleCmdLineNumberMismatch(const uint32_t lineNumber);
+ void handleCmd(CMD cmd, const SERIAL_PORT_INDEX portIndex);
+ void sendEmergencyCmd(const CMD emergencyCmd, const SERIAL_PORT_INDEX portIndex);
+ void sendQueueCmd(void);
+diff --git a/TFT/src/User/API/Mainboard_FlowControl.c b/TFT/src/User/API/Mainboard_FlowControl.c
+index ab6c15f..1320967 100644
+--- a/TFT/src/User/API/Mainboard_FlowControl.c
++++ b/TFT/src/User/API/Mainboard_FlowControl.c
+@@ -1,14 +1,13 @@
+ #include "Mainboard_FlowControl.h"
+ #include "includes.h"
+-#include "RRFStatusControl.h"
++#include "LineGuard.h"
++#include "ui_glue.h"
+ 
+ CLOCKS mcuClocks;
+ PRIORITY_COUNTER priorityCounter;
+ HOST infoHost;
+ MENU infoMenu;
+ 
+-static bool InfoHost_HandleAckTimeout(void);  // forward declaration
+-
+ static inline void resetInfoQueries(void)
+ {
+   fanResetSpeed();
+@@ -25,11 +24,6 @@ void resetPendingQueries(void)
+   coordinateQueryClearSendingWaiting();  // clear sending waiting for coordinate query
+ 
+   heatClearSendingWaiting();             // clear sending waiting for temperature query
+-  printClearSendingWaiting();            // clear sending waiting for printing query
+-
+-  #ifdef FIL_RUNOUT_PIN
+-    FIL_PosE_ClearSendingWaiting();      // clear sending waiting for position query
+-  #endif
+ }
+ 
+ // non-UI background loop tasks
+@@ -51,6 +45,8 @@ void loopBackEnd(void)
+     Serial_GetFromUART();
+   #endif
+ 
++  uiBackLoop();  // everything of our own that must go on behind every page
++
+   // handle USB communication
+   #ifdef USB_FLASH_DRIVE_SUPPORT
+     USB_LoopProcess();
+@@ -59,13 +55,7 @@ void loopBackEnd(void)
+   if ((priorityCounter.be++ % BE_PRIORITY_DIVIDER) != 0)  // a divider value of 16 -> run 6% of the time only
+     return;
+ 
+-  // handle ACK message timeout
+-  if (InfoHost_HandleAckTimeout())  // if ACK message timeout, unlock any pending query waiting for an update
+-  {
+-    addNotification(DIALOG_TYPE_ERROR, "ACK timed out", "Pending gcode released", true);
+-
+-    resetPendingQueries();
+-  }
++  lineTask();  // a line or its "ok" got lost
+ 
+   // handle heating timeout
+   if (heatIsWaitingTimedout())
+@@ -84,53 +74,17 @@ void loopBackEnd(void)
+   // speed & flow monitor
+   loopCheckSpeed();
+ 
+-  if (infoMachineSettings.firmwareType != FW_REPRAPFW)
+-    loopCheckHeater();  // temperature monitor
+-  else
+-    rrfStatusQuery();  // query RRF status
+-
+-  // handle a print from (remote) onboard media, if any
+-  if (infoMachineSettings.onboardSD == ENABLED)
+-    loopPrintFromOnboard();
+-
+-  // check filament runout status
+-  #ifdef FIL_RUNOUT_PIN
+-    FIL_BE_CheckRunout();
+-  #endif
+-
+-  // check changes in encoder steps
+-  #if LCD_ENCODER_SUPPORT
+-    #ifdef HAS_EMULATOR
+-      if (MENU_IS_NOT(menuMarlinMode))
+-    #endif
+-    {
+-      LCD_Enc_CheckSteps();
+-    }
+-  #endif
+-
+-  // check mode switching
+-  #ifdef HAS_EMULATOR
+-    Mode_CheckSwitching();
+-  #endif
++  loopCheckHeater();  // temperature monitor
+ 
+   // handle screenshot capture
+   #ifdef SCREEN_SHOT_TO_SD
+     loopScreenShot();
+   #endif
+ 
+-  // check if Back is pressed and held
+-  #ifdef SMART_HOME
+-    loopCheckBackPress();
+-  #endif
+-
+   // check LCD screen dimming
+   #ifdef LCD_LED_PWM_CHANNEL
+     LCD_CheckDimming();
+   #endif
+-
+-  // check LED Event
+-  if (GET_BIT(infoSettings.general_settings, INDEX_EVENT_LED) == 1)
+-    LED_CheckEvent();
+ }
+ 
+ // UI-related background loop tasks
+@@ -139,23 +93,6 @@ void loopFrontEnd(void)
+   // check if volume source (SD/USB) insert
+   loopVolumeSource();
+ 
+-  // loop to check and run toast messages
+-  loopToast();
+-
+-  // if there is a message in the status bar, timed clear
+-  loopReminderManage();
+-
+-  // busy Indicator clear
+-  loopBusySignClear();
+-
+-  // check update temperature status
+-  loopTemperatureStatus();
+-
+-  // loop for filament runout detection
+-  #ifdef FIL_RUNOUT_PIN
+-    FIL_FE_CheckRunout();
+-  #endif
+-
+   // loop for popup menu
+   loopPopup();
+ }
+@@ -190,27 +127,15 @@ void loopProcessAndGUI(void)
+   }
+ }
+ 
+-// handle ACK message timeout, if any. Return "true" if ACK message timed out
+-static bool InfoHost_HandleAckTimeout(void)
+-{
+-  if (OS_GetTimeMs() - infoHost.rx_timestamp < ACK_TIMEOUT || infoHost.tx_count == 0)  // if no timeout or no pending gcode
+-    return false;
+-
+-  infoHost.rx_timestamp = infoHost.rx_ok_timestamp = OS_GetTimeMs();  // update timestamp
+-
+-  InfoHost_HandleAckOk(HOST_SLOTS_GENERIC_OK);  // release pending gcode
+-
+-  return true;
+-}
+-
+ void InfoHost_Init(bool isConnected)
+ {
+   infoHost.target_tx_slots = infoHost.cur_target_tx_slots = infoSettings.tx_slots;
+   infoHost.tx_slots = 1;  // set to 1 just to allow a soft start
+   infoHost.tx_count = 0;
+   infoHost.tx_delay = infoSettings.tx_delay;
+-  infoHost.rx_timestamp = infoHost.rx_ok_timestamp = OS_GetTimeMs();
++  infoHost.rx_ok_timestamp = OS_GetTimeMs();
+   infoHost.connected = isConnected;
++  lineReset();
+   infoHost.listening_mode = false;  // temporary disable listening mode. Its configured status will be restored later by InfoHost_UpdateListeningMode()
+   infoHost.status = HOST_STATUS_IDLE;
+ 
+@@ -316,8 +241,3 @@ void InfoHost_HandleAckOk(int16_t target_tx_slots)
+       infoHost.tx_slots++;
+   }
+ }
+-
+-void InfoHost_UpdateAckTimestamp(void)
+-{
+-  infoHost.rx_timestamp = OS_GetTimeMs();  // update timestamp
+-}
+diff --git a/TFT/src/User/API/Mainboard_FlowControl.h b/TFT/src/User/API/Mainboard_FlowControl.h
+index 4279d48..06a04c8 100644
+--- a/TFT/src/User/API/Mainboard_FlowControl.h
++++ b/TFT/src/User/API/Mainboard_FlowControl.h
+@@ -12,8 +12,7 @@ extern "C" {
+ #define BE_PRIORITY_DIVIDER 16     // a divider value of 16 -> run 6% of the time only. Use a power of 2 for performance reasons!
+ #define FE_PRIORITY_DIVIDER 16     // a divider value of 16 -> run 6% of the time only. Use a power of 2 for performance reasons!
+ #define CMD_PREFETCH_COUNT  1      // maximum number of gcodes to prefetch from TFT media and to copy into command queue
+-#define ACK_TIMEOUT         15000  // 15 seconds (1 sec is 1000)
+-#define MAX_MENU_DEPTH      10     // max sub menu depth
++#define MAX_MENU_DEPTH      16     // max sub menu depth. 10 is not enough for a message box over the port settings during a print
+ 
+ // menu macros
+ #define OPEN_MENU(x)    infoMenu.menu[++infoMenu.cur] = x
+@@ -56,7 +55,6 @@ typedef struct
+   uint8_t tx_slots;             // keep track of available gcode tx slots (e.g. if ADVANCED_OK feature is enabled on both mainboard and TFT)
+   uint8_t tx_count;             // keep track of pending gcode tx count
+   uint32_t tx_delay;            // Keep track of minimum delay (in ms) to apply between last sent gcode and next one to be sent to mainboard
+-  uint32_t rx_timestamp;        // keep track of last received ACK message timestamp
+   uint32_t rx_ok_timestamp;     // keep track of last received ACK message OK response timestamp
+   bool connected;               // TFT is connected to Marlin
+   bool listening_mode;          // TFT is in listening mode from Marlin
+@@ -109,8 +107,6 @@ bool InfoHost_IsCmdFromTFTSendable(void);
+ //     - >= 0: to handle static ADVANCED_OK and Marlin ADVANCED_OK
+ void InfoHost_HandleAckOk(int16_t target_tx_slots);
+ 
+-void InfoHost_UpdateAckTimestamp(void);  // update last received ACK message timestamp
+-
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/TFT/src/User/API/Printing.c b/TFT/src/User/API/Printing.c
+index 2d8ee26..1a01720 100644
+--- a/TFT/src/User/API/Printing.c
++++ b/TFT/src/User/API/Printing.c
+@@ -1,5 +1,7 @@
+ #include "Printing.h"
+ #include "includes.h"
++#include "PrintGuard.h"
++#include "ui_glue.h"
+ 
+ PRINT_SUMMARY infoPrintSummary = {.name[0] = '\0', 0, 0, 0, 0, false};
+ 
+@@ -26,10 +28,7 @@ typedef struct
+ static PRINTING infoPrinting = {0};
+ static bool extrusionDuringPause = false;  // flag for extrusion during Print -> Pause
+ static bool filamentRunoutAlarm = false;
+-static float lastEPos = 0;                 // used only to update stats in infoPrintSummary
+ 
+-static uint32_t nextUpdateTime = 0;
+-static bool sendingWaiting = false;
+ 
+ void setExtrusionDuringPause(bool extruded)
+ {
+@@ -76,23 +75,6 @@ void resumeAndContinue(void)
+   sendEmergencyCmd("M876 S1\n");
+ }
+ 
+-static void abortAndTerminate(void)
+-{
+-  clearQueueAndMore();
+-
+-  if (infoMachineSettings.firmwareType != FW_REPRAPFW)
+-  {
+-    sendEmergencyCmd("M524\n");
+-  }
+-  else  // if RepRap
+-  {
+-    if (!infoPrinting.paused)
+-      request_M25();  // must pause the print before cancelling it
+-
+-    request_M0();  // M524 is not supported in RepRap firmware
+-  }
+-}
+-
+ static void waitForAbort(void)
+ {
+   // M108 is sent to Marlin because consecutive blocking operations such as heating bed/extruder may defer processing of other gcodes.
+@@ -103,23 +85,34 @@ static void waitForAbort(void)
+ 
+   uint16_t rIndex_old = -1;  // out of band value -1 will guarantee the beginning of M108 transmission loop
+   uint16_t rIndex;
++  uint32_t startTime = OS_GetTimeMs();
+ 
+-  popupSplash(DIALOG_TYPE_INFO, LABEL_SCREEN_INFO, LABEL_BUSY);
+-  loopPopup();  // trigger the immediate draw of the above popup
++  printGuardStopBegin();
++
++  // send M108 with a minimum interval of 10ms (to avoid unknown command error messages) if a reply has been also received.
++  // Give up after a while: the host that should confirm the abort may have stopped working.
++  // TASK_LOOP_WHILE is not used here: it would wait for the user if a message box opens, with the heaters still on
++  while (infoPrinting.printing && !infoPrinting.aborted && OS_GetTimeMs() - startTime < STOP_TIMEOUT_MS)
++  {
++    if (OS_GetTimeMs() - Serial_GetTimestampTX(SERIAL_PORT) >= 10 &&
++        (rIndex = Serial_GetReadingIndexRX(SERIAL_PORT)) != rIndex_old)
++    {
++      sendEmergencyCmd("M108\n");
++      rIndex_old = rIndex;
++    }
+ 
+-  // send M108 with a minimum interval of 10ms (to avoid unknown command error messages) if a reply has been also received
+-  TASK_LOOP_WHILE(!infoPrinting.aborted,
+-                  if (OS_GetTimeMs() - Serial_GetTimestampTX(SERIAL_PORT) >= 10 &&
+-                      (rIndex = Serial_GetReadingIndexRX(SERIAL_PORT)) != rIndex_old)
+-                  {
+-                    sendEmergencyCmd("M108\n");
+-                    rIndex_old = rIndex;
+-                  }
+-                 );
++    uiStopRound();  // the page "Stopping", with the emergency stop if it takes long
++    loopProcess();
++  }
+ 
+   // remove any enqueued command that could come from TFT media or a supplementary serial port
+   // (if printing from TFT media or remote host) during the loop above
+   clearQueueAndMore();
++
++  if (infoPrinting.printing)  // no answer
++    printGuardForceStop();
++
++  printGuardStopEnd();
+ }
+ 
+ void setPrintExpectedTime(uint32_t expectedTime)
+@@ -163,10 +156,20 @@ void setPrintRemainingTime(int32_t remainingTime)
+ 
+ void parsePrintRemainingTime(char * buffer)
+ {
+-  int hour, min, sec;
++  int32_t part[3] = {0, 0, 0};  // "1h2m3s". By hand, sscanf() alone takes 2.5 KB of the program
++  uint8_t i = 0;
++
++  for (; *buffer != '\0' && i < 3; buffer++)
++  {
++    if (*buffer >= '0' && *buffer <= '9')
++      part[i] = part[i] * 10 + *buffer - '0';
++    else if (*buffer == "hms"[i])
++      i++;
++    else if (*buffer != ' ')
++      break;
++  }
+ 
+-  sscanf(buffer, "%dh%dm%ds", &hour, &min, &sec);
+-  setPrintRemainingTime(((int32_t)(hour) * 3600) + ((int32_t)(min) * 60) + (int32_t)(sec));
++  setPrintRemainingTime(part[0] * 3600 + part[1] * 60 + part[2]);
+ }
+ 
+ uint32_t getPrintRemainingTime(void)
+@@ -264,66 +267,6 @@ bool getPrintRunout(void)
+   return infoPrinting.runout;
+ }
+ 
+-// shut down menu, when the hotend temperature is higher than "AUTO_SHUT_DOWN_MAXTEMP"
+-// wait for cool down, in the meantime, you can shut down by force
+-static void shutdown(void)
+-{
+-  for (uint8_t i = 0; i < infoSettings.fan_count; i++)
+-  {
+-    mustStoreCmd(fanCmd[i], 0);
+-  }
+-
+-  mustStoreCmd("M81\n");
+-
+-  popupReminder(DIALOG_TYPE_INFO, LABEL_SHUT_DOWN, LABEL_SHUTTING_DOWN);
+-}
+-
+-static void shutdownLoop(void)
+-{
+-  for (uint8_t i = NOZZLE0; i < infoSettings.hotend_count; i++)
+-  {
+-    if (heatGetCurrentTemp(i) >= infoSettings.auto_shutdown_temp)
+-      return;
+-  }
+-
+-  shutdown();
+-}
+-
+-static void shutdownStart(void)
+-{
+-  char tempMsg[MAX_MSG_LENGTH];
+-
+-  snprintf(tempMsg, MAX_MSG_LENGTH, textSelect(LABEL_WAIT_TEMP_SHUT_DOWN), infoSettings.auto_shutdown_temp);
+-
+-  popupDialog(DIALOG_TYPE_INFO, LABEL_SHUT_DOWN, tempMsg, LABEL_FORCE_SHUT_DOWN, LABEL_CANCEL, shutdown, NULL, shutdownLoop);
+-
+-  for (uint8_t i = 0; i < infoSettings.fan_count; i++)
+-  {
+-    mustStoreCmd(fanCmd[i], infoSettings.fan_max[i]);
+-  }
+-}
+-
+-static void initPrintSummary(void)
+-{
+-  lastEPos = coordinateGetAxis(E_AXIS);
+-  infoPrintSummary = (PRINT_SUMMARY){.name[0] = '\0', 0, 0, 0, 0, false};
+-
+-  // save print filename (short or long filename)
+-  strncpy_no_pad(infoPrintSummary.name, getPrintFilename(), SUMMARY_NAME_LEN);
+-}
+-
+-static void preparePrintSummary(void)
+-{
+-  infoPrintSummary.time = infoPrinting.elapsedTime;
+-
+-  if (speedGetCurrentPercent(1) != 100)
+-  {
+-    infoPrintSummary.length = (infoPrintSummary.length * speedGetCurrentPercent(1)) / 100;  // multiply by flow percentage
+-    infoPrintSummary.weight = (infoPrintSummary.weight * speedGetCurrentPercent(1)) / 100;  // multiply by flow percentage
+-    infoPrintSummary.cost   = (infoPrintSummary.cost   * speedGetCurrentPercent(1)) / 100;  // multiply by flow percentage
+-  }
+-}
+-
+ // send print codes [0: start gcode, 1: end gcode 2: cancel gcode]
+ static void sendPrintCodes(uint8_t index)
+ {
+@@ -350,17 +293,6 @@ static void sendPrintCodes(uint8_t index)
+   }
+ }
+ 
+-void updatePrintUsedFilament(void)
+-{
+-  float ePos = coordinateGetAxis(E_AXIS);
+-
+-  if ((ePos + MAX_RETRACT_LIMIT) < lastEPos)  // check whether E position reset (G92 E0)
+-    lastEPos = 0;
+-
+-  infoPrintSummary.length += (ePos - lastEPos) / 1000;
+-  lastEPos = ePos;
+-}
+-
+ void clearInfoPrint(void)
+ {
+   memset(&infoPrinting, 0, sizeof(PRINTING));
+@@ -372,21 +304,13 @@ static void completePrint(void)
+   infoPrinting.progress = 100;           // set progress to 100% in case progress is controlled by slicer
+   infoPrinting.printing = infoPrinting.paused = false;
+   setPrintRemainingTime(0);
+-  preparePrintSummary();  // update print summary. infoPrinting is used
++  infoPrintSummary.time = infoPrinting.elapsedTime;  // DONE shows how long it took
+ 
+   switch (infoFile.source)
+   {
+     case FS_TFT_SD:
+     case FS_TFT_USB:
+       f_close(&infoPrinting.file);
+-      powerFailedDelete();  // close and delete PLR file, if any
+-      break;
+-
+-    case FS_ONBOARD_MEDIA:
+-    case FS_ONBOARD_MEDIA_REMOTE:
+-      infoHost.status = HOST_STATUS_IDLE;
+-      request_M27(0);
+-      coordinateQueryTurnOff();  // disable position auto report, if any
+       break;
+ 
+     case FS_REMOTE_HOST:
+@@ -401,14 +325,13 @@ bool startPrintFromRemoteHost(const char * filename)
+ {
+   infoHost.status = HOST_STATUS_PRINTING;  // always set first
+ 
+-  #ifdef HAS_EMULATOR
+-    if (MENU_IS(menuMarlinMode))  // do not process any printing info if Marlin Mode is active
+-      return false;
+-  #endif
+-
+   // if printing from TFT media or onboard media, exit
+-  if (infoPrinting.printing && infoFile.source <= FS_ONBOARD_MEDIA)
++  if (infoPrinting.printing && infoFile.source < FS_REMOTE_HOST)
++  {
++    printGuardRefuseRemotePrint();
++
+     return false;
++  }
+ 
+   // always clean infoPrinting first and then set the needed attributes
+   clearInfoPrint();
+@@ -417,32 +340,14 @@ bool startPrintFromRemoteHost(const char * filename)
+   infoPrinting.size = 1;  // .size must be different than .cur to avoid 100% progress on TFT
+   infoPrinting.printing = true;
+ 
+-  // present just to make the code robust. It should never be used printing from remote onboard media
+-  infoFile.onboardSource = BOARD_SD;
+-
+-  if (filename != NULL)
+-  {
+-    infoFile.source = FS_ONBOARD_MEDIA_REMOTE;  // set source first
+-    resetInfoFile();                            // then reset infoFile (source is restored)
+-    enterFolder(stripCmdHead(filename));        // set path as last
+-
+-    request_M27(infoSettings.m27_refresh_time);  // use gcode M27 in case of a print running from remote onboard media
+-  }
+-  else
+-  {
+-    infoFile.source = FS_REMOTE_HOST;  // set source first
+-    resetInfoFile();                   // then reset infoFile (source is restored)
+-  }
+-
+-  initPrintSummary();  // init print summary as last (it requires infoFile to be properly set)
++  infoFile.source = FS_REMOTE_HOST;  // set source first
++  resetInfoFile();                   // then reset infoFile (source is restored)
+ 
+   return true;
+ }
+ 
+ bool startPrint(void)
+ {
+-  bool printRestore = false;
+-
+   // always clean infoPrinting first and then set the needed attributes
+   clearInfoPrint();
+ 
+@@ -457,35 +362,14 @@ bool startPrint(void)
+         if (infoPrinting.size == 0)
+         {
+           f_close(&infoPrinting.file);
+-
+-          // disable print restore flag (one shot flag) for the next print.
+-          // The flag must always be explicitly re-enabled (e.g by powerFailedSetRestore function)
+-          powerFailedSetRestore(false);
+-
+           break;
+         }
+ 
+         infoPrinting.cur = infoPrinting.file.fptr;
+         setExtrusionDuringPause(false);
+-
+-        // load PLR info.
+-        // If print restore flag was enabled (e.g. by powerFailedSetRestore function called in PrintRestore.c),
+-        // try to load PLR info from file in order to restore the print from the failed point (setting the offset
+-        // on print file to the backed up layer).
+-        // It finally disables print restore flag (one shot flag) for the next print.
+-        // The flag must always be explicitly re-enabled (e.g by powerFailedSetRestore function)
+-        //
+-        printRestore = powerFailedLoad(&infoPrinting.file);
+-
+-        powerFailedCreate(infoFile.path);  // if PLR feature is enabled, open a new PLR file
+       }
+       break;
+ 
+-    case FS_ONBOARD_MEDIA:
+-      infoPrinting.size = request_M23_M36(infoFile.path);
+-      break;
+-
+-    case FS_ONBOARD_MEDIA_REMOTE:  // present just to make the code robust. It should never be executed
+     case FS_REMOTE_HOST:
+       break;
+   }
+@@ -495,23 +379,15 @@ bool startPrint(void)
+ 
+   // we assume infoPrinting is clean, so we need to set only the needed attributes
+   infoPrinting.printing = true;
++  printGuardStarted();
++
++  if (infoFile.source < FS_REMOTE_HOST)
++    uiBeforeOwnPrint();
+ 
+   // execute pre print start tasks
+-  if (!printRestore && GET_BIT(infoSettings.send_gcodes, SEND_GCODES_START_PRINT))  // PLR continue printing, CAN NOT use start gcode
++  if (GET_BIT(infoSettings.send_gcodes, SEND_GCODES_START_PRINT))
+     sendPrintCodes(0);
+ 
+-  if (infoFile.source == FS_ONBOARD_MEDIA)
+-  {
+-    // let setPrintResume() (that will be called in Mainboard_AckHandler.c by parsing ACK message for M24 or M27)
+-    // notify the print as started (infoHost.status set to "HOST_STATUS_PRINTING")
+-    infoHost.status = HOST_STATUS_RESUMING;
+-
+-    request_M27(infoSettings.m27_refresh_time);  // use gcode M27 in case of a print running from onboard media
+-    request_M24(0);                              // start print from onboard media
+-  }
+-
+-  initPrintSummary();  // init print summary as last (it requires infoFile to be properly set)
+-
+   return true;
+ }
+ 
+@@ -530,23 +406,18 @@ void endPrint(void)
+   {
+     case FS_TFT_SD:
+     case FS_TFT_USB:
+-    case FS_ONBOARD_MEDIA:
+       // execute post print end tasks
+       if (GET_BIT(infoSettings.send_gcodes, SEND_GCODES_END_PRINT))
+         sendPrintCodes(1);
+       break;
+ 
+-    case FS_ONBOARD_MEDIA_REMOTE:  // nothing to do
+-    case FS_REMOTE_HOST:
++    case FS_REMOTE_HOST:  // nothing to do
+       break;
+   }
+ 
+   BUZZER_PLAY(SOUND_SUCCESS);
+ 
+   completePrint();
+-
+-  if (infoSettings.auto_shutdown)  // auto shutdown after print
+-    shutdownStart();
+ }
+ 
+ void abortPrint(void)
+@@ -568,11 +439,6 @@ void abortPrint(void)
+     case FS_TFT_USB:
+       break;
+ 
+-    case FS_ONBOARD_MEDIA:
+-    case FS_ONBOARD_MEDIA_REMOTE:
+-      abortAndTerminate();  // send a print abort command before calling the following waitForAbort() function
+-      break;
+-
+     case FS_REMOTE_HOST:
+       // - forward a print cancel notification to all hosts (so also the one handling the print) asking to cancel the print
+       // - the host handling the print should respond to this notification with "M118 P0 A1 action:cancel" that will
+@@ -611,6 +477,12 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+   if (!infoPrinting.printing) return false;
+   if (infoPrinting.paused == isPause) return false;
+ 
++  if (printGuardHolds())  // for example after a resume: the position is not back yet, a new pause would remember the wrong one
++  {
++    addToast(DIALOG_TYPE_INFO, "One moment, please");
++    return false;
++  }
++
+   loopDetected = true;
+ 
+   switch (infoFile.source)
+@@ -627,6 +499,7 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+       }
+ 
+       static COORDINATE tmp;
++      static bool parked = false;
+ 
+       bool isRelative = coordinateGetRelative();
+       bool isRelativeE = coordinateGetRelativeExtruder();
+@@ -640,17 +513,20 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+         else if (pauseType == PAUSE_NORMAL)  // send command only for pause originated from TFT
+         {
+           coordinateGetAll(&tmp);
++          parked = printGuardPositionKnown();  // otherwise (warm-up) stay there: there is no way back
+ 
+           if (isRelative == true)  mustStoreCmd("G90\n");
+           if (isRelativeE == true) mustStoreCmd("M82\n");
+ 
+-          if (heatGetCurrentTemp(heatGetCurrentHotend()) > infoSettings.min_ext_temp)
++          mustStoreCmd("G92 E%.5f\n", tmp.axis[E_AXIS]);  // after a print from the Pi the printer counts from another value
++
++          if (parked && heatGetCurrentTemp(heatGetCurrentHotend()) > infoSettings.min_ext_temp)
+           {
+             mustStoreCmd("G1 E%.5f F%d\n", tmp.axis[E_AXIS] - infoSettings.pause_retract_len,
+                          infoSettings.pause_feedrate[FEEDRATE_E]);
+           }
+ 
+-          if (coordinateIsKnown())
++          if (parked && coordinateIsKnown())
+           {
+             mustStoreCmd("G1 Z%.3f F%d\n", tmp.axis[Z_AXIS] + infoSettings.pause_z_raise, infoSettings.pause_feedrate[FEEDRATE_Z]);
+             mustStoreCmd("G1 X%.3f Y%.3f F%d\n", infoSettings.pause_pos[X_AXIS], infoSettings.pause_pos[Y_AXIS],
+@@ -669,9 +545,12 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+         if (infoPrinting.pauseType == PAUSE_M0)
+         {
+           breakAndContinue();  // clear the queue and send a break and continue
++          printGuardReheat();
+         }
+         else if (pauseType == PAUSE_NORMAL)  // send command only for pause originated from TFT
+         {
++          bool canExtrude = printGuardReheat();  // the printer turns the heaters off during a long pause
++
+           if (isRelative == true)  mustStoreCmd("G90\n");
+           if (isRelativeE == true) mustStoreCmd("M82\n");
+ 
+@@ -679,13 +558,13 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+           { // no purge
+             extrusionDuringPause = false;
+           }
+-          else if (heatGetCurrentTemp(heatGetCurrentHotend()) > infoSettings.min_ext_temp)
++          else if (canExtrude && parked)
+           { // purge
+             mustStoreCmd("G1 E%.5f F%d\n", tmp.axis[E_AXIS] - infoSettings.pause_retract_len + infoSettings.resume_purge_len,
+                          infoSettings.pause_feedrate[FEEDRATE_E]);
+           }
+ 
+-          if (coordinateIsKnown())
++          if (parked && coordinateIsKnown())
+           {
+             mustStoreCmd("G1 X%.3f Y%.3f F%d\n", tmp.axis[X_AXIS], tmp.axis[Y_AXIS], infoSettings.pause_feedrate[FEEDRATE_XY]);
+             mustStoreCmd("G1 Z%.3f F%d\n", tmp.axis[Z_AXIS], infoSettings.pause_feedrate[FEEDRATE_Z]);
+@@ -700,14 +579,6 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+       }
+       break;
+ 
+-    case FS_ONBOARD_MEDIA:
+-    case FS_ONBOARD_MEDIA_REMOTE:
+-      if (isPause)
+-        request_M25();   // pause
+-      else
+-        request_M24(0);  // resume
+-      break;
+-
+     case FS_REMOTE_HOST:
+       if (isPause)  // forward a print pause notification to all hosts (so also the one handling the print) asking to pause the print
+         mustStoreCmd("M118 P0 A1 action:notification remote pause\n");
+@@ -720,6 +591,9 @@ bool pausePrint(bool isPause, PAUSE_TYPE pauseType)
+ 
+   infoPrinting.paused = isPause;  // update pause status after pause/resume procedure
+ 
++  if (isPause && isPrintingFromTFT())
++    printGuardPaused();
++
+   loopDetected = false;  // finally, remove lock and exit
+   return true;
+ }
+@@ -741,7 +615,7 @@ bool isAborted(void)
+ 
+ bool isPrintingFromTFT(void)
+ {
+-  return (infoPrinting.printing && infoFile.source < FS_ONBOARD_MEDIA) ? true : false;
++  return (infoPrinting.printing && infoFile.source < FS_REMOTE_HOST) ? true : false;
+ }
+ 
+ bool isPrintingFromOnboard(void)
+@@ -780,6 +654,9 @@ void setPrintPause(HOST_STATUS hostStatus, PAUSE_TYPE pauseType)
+     infoPrinting.pauseType = pauseType;
+   }
+ 
++  // the screen's own print has no host status, and a late message must not start one when nothing prints
++  if (isPrintingFromTFT() || (!infoPrinting.printing && infoHost.status == HOST_STATUS_IDLE)) return;
++
+   // in case of printing from Marlin Mode (infoPrinting.printing set to "false") or printing from remote host
+   // (e.g. OctoPrint) or infoSettings.m27_active set to "false", infoHost.status is always forced to
+   // "HOST_STATUS_PAUSED" because no other notification will be received
+@@ -794,6 +671,9 @@ void setPrintResume(HOST_STATUS hostStatus)
+   // no need to check it is printing when setting the value to "false"
+   infoPrinting.paused = false;
+ 
++  // the screen's own print has no host status, and a late message must not start one when nothing prints
++  if (isPrintingFromTFT() || (!infoPrinting.printing && infoHost.status == HOST_STATUS_IDLE)) return;
++
+   // in case of printing from Marlin Mode (infoPrinting.printing set to "false") or printing from remote host
+   // (e.g. OctoPrint) or infoSettings.m27_active set to "false", infoHost.status is always forced to
+   // "HOST_STATUS_PRINTING" because no other notification will be received
+@@ -806,19 +686,10 @@ void setPrintResume(HOST_STATUS hostStatus)
+ void loopPrintFromTFT(void)
+ {
+   if (!infoPrinting.printing) return;
+-  if (infoFile.source >= FS_ONBOARD_MEDIA) return;     // if not printing from TFT media
+-  if (infoPrinting.paused || heatIsWaiting()) return;
++  if (infoFile.source >= FS_REMOTE_HOST) return;     // if not printing from TFT media
++  if (infoPrinting.paused || heatIsWaiting() || printGuardHolds()) return;
+   if (!InfoHost_IsCmdFromTFTSendable()) return;        // if gcode command from TFT media is not sendable
+ 
+-  // if here, we proceed with only one of the following scenarios, in the provided order:
+-  //   - initialize print restore, if any, storing a set of commands on command queue
+-  //   - retrieve next command from print file and store it on command queue
+-
+-  if (powerFailedInitRestore())  // initialize print restore, if any, if not already initialized (one shot flag)
+-    return;
+-
+-  powerFailedCache(infoPrinting.file.fptr);  // update Power-loss Recovery file
+-
+   CMD      gcode;
+   uint8_t  gcode_count = 0;
+   char     read_char = '\0';
+@@ -925,41 +796,3 @@ void loopPrintFromTFT(void)
+     abortPrint();
+   }
+ }
+-
+-void printSetNextUpdateTime(void)
+-{
+-  nextUpdateTime = OS_GetTimeMs() + SEC_TO_MS(infoSettings.m27_refresh_time);
+-}
+-
+-void printClearSendingWaiting(void)
+-{
+-  sendingWaiting = false;
+-}
+-
+-void loopPrintFromOnboard(void)
+-{
+-  #ifdef HAS_EMULATOR
+-    if (MENU_IS(menuMarlinMode)) return;
+-  #endif
+-
+-  if (!infoPrinting.printing) return;
+-  if (infoFile.source < FS_ONBOARD_MEDIA || infoFile.source > FS_ONBOARD_MEDIA_REMOTE) return;  // if not printing from (remote) onboard media
+-  if (infoMachineSettings.autoReportSDStatus == ENABLED) return;
+-  if (!infoSettings.m27_active) return;
+-  if (MENU_IS(menuTerminal)) return;
+-
+-  do
+-  { // send M27 to query SD print status continuously
+-
+-    if (OS_GetTimeMs() < nextUpdateTime)  // if next check time not yet elapsed, do nothing
+-      break;
+-
+-    printSetNextUpdateTime();  // extend next check time
+-
+-    // if M27 previously enqueued and not yet sent, do nothing
+-    if (sendingWaiting)
+-      break;
+-
+-    sendingWaiting = storeCmd("M27\n");
+-  } while (0);
+-}
+diff --git a/TFT/src/User/API/Printing.h b/TFT/src/User/API/Printing.h
+index 625fe8b..17a5e09 100644
+--- a/TFT/src/User/API/Printing.h
++++ b/TFT/src/User/API/Printing.h
+@@ -148,9 +148,6 @@ void setPrintResume(HOST_STATUS hostStatus);
+ 
+ void loopPrintFromTFT(void);          // called in loopBackEnd(). It handles a print from TFT media (e.g. TFT SD card or TFT USB disk), if any
+ 
+-void printSetNextUpdateTime(void);    // called in parseAck(). Set next printing query time or timeout
+-void printClearSendingWaiting(void);  // called in sendQueueCmd(). Clear sending waiting for printing query
+-void loopPrintFromOnboard(void);      // called in loopBackEnd(). It handles a print from (remote) onboard media, if any
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/TFT/src/User/API/SerialConnection.c b/TFT/src/User/API/SerialConnection.c
+index 3777f3f..2fc2b57 100644
+--- a/TFT/src/User/API/SerialConnection.c
++++ b/TFT/src/User/API/SerialConnection.c
+@@ -1,9 +1,10 @@
+ #include "SerialConnection.h"
+ #include "includes.h"
++#include "WiFiPort.h"
+ 
+ #define SERIAL_PORT_RX_QUEUE_SIZE   NOBEYOND(256, RAM_SIZE * 64, 4096)  // ACK messages reading queue from mainboard
+ #define SERIAL_PORT_2_RX_QUEUE_SIZE 512
+-#define SERIAL_PORT_3_RX_QUEUE_SIZE 512
++#define SERIAL_PORT_3_RX_QUEUE_SIZE 1024  // the Pi sends pictures in lines of 95 bytes
+ #define SERIAL_PORT_4_RX_QUEUE_SIZE 512
+ 
+ #define SERIAL_PORT_TX_QUEUE_SIZE   256  // gcodes writing queue to mainboard
+@@ -103,7 +104,7 @@ void Serial_Forward(SERIAL_PORT_INDEX portIndex, const char * msg)
+   for (; portIndex < portCount; portIndex++)
+   {
+     // forward data only if serial port is enabled
+-    if (infoSettings.serial_port[portIndex] > 0
++    if (infoSettings.serial_port[portIndex] > 0 && portIndex != WIFI_PORT  // the Wi-Fi port never gets printer messages
+       #ifdef SERIAL_DEBUG_PORT
+         && serialPort[portIndex].port != SERIAL_DEBUG_PORT  // do not forward data to serial debug port
+       #endif
+@@ -164,7 +165,11 @@ uint16_t Serial_Get(uint8_t port, char * buf, uint16_t bufSize)
+   //       If so, the check could be commented out just to improve performance. Just keep it to make the code more robust
+   //
+   if (bufSize < (msgSize + 1))  // +1 is for the terminating null character '\0'
++  {
++    dmaL1Data_ptr->flag = dmaL1Data_ptr->rIndex = (flag + 1) % cacheSize;  // drop the line, otherwise it would block this port forever
++
+     return 0;
++  }
+ 
+   // if data is one chunk only, retrieve data from upper part of circular cache
+   if (rIndex <= flag)
+@@ -202,6 +207,7 @@ uint16_t Serial_Get(uint8_t port, char * buf, uint16_t bufSize)
+ void Serial_GetFromUART(void)
+ {
+   CMD cmd;
++  uint16_t len;
+ 
+   // scan all the supplementary serial ports
+   for (SERIAL_PORT_INDEX portIndex = PORT_2; portIndex < SERIAL_PORT_COUNT; portIndex++)
+@@ -213,9 +219,12 @@ void Serial_GetFromUART(void)
+       #endif
+       )
+     {
+-      while (Serial_DataAvailableRX(serialPort[portIndex].port) && Serial_Get(serialPort[portIndex].port, cmd, CMD_MAX_SIZE) != 0)
++      while (Serial_DataAvailableRX(serialPort[portIndex].port) && (len = Serial_Get(serialPort[portIndex].port, cmd, CMD_MAX_SIZE)) != 0)
+       {
+-        handleCmd(cmd, portIndex);
++        if (portIndex == WIFI_PORT)  // Wi-Fi messages only, never G-code
++          wifiPortReceive(cmd, len);
++        else
++          handleCmd(cmd, portIndex);
+       }
+     }
+   }
+diff --git a/TFT/src/User/API/Settings.c b/TFT/src/User/API/Settings.c
+index d5e4581..32e483c 100644
+--- a/TFT/src/User/API/Settings.c
++++ b/TFT/src/User/API/Settings.c
+@@ -255,35 +255,7 @@ void setupMachine(FW_TYPE fwType)
+   if (infoSettings.long_filename != AUTO)
+     infoMachineSettings.longFilename = infoSettings.long_filename;
+ 
+-  if (infoMachineSettings.firmwareType == FW_REPRAPFW)  // RRF does not report detailed M115 capabilities
+-  { // set only the values that differ from the ones initialized in initMachineSettings() function
+-    #if BED_LEVELING_TYPE == 1  // if auto-detect is enabled
+-      infoMachineSettings.leveling = BL_ABL;
+-    #endif
+-
+-    mustStoreCmd("M552\n");  // query network state, populate IP if the screen boots up after RRF
+-  }
+-  else if (infoMachineSettings.firmwareType == FW_SMOOTHIEWARE)  // Smoothieware does not report detailed M115 capabilities
+-  { // set only the values that differ from the ones initialized in initMachineSettings() function
+-    #if BED_LEVELING_TYPE == 1  // if auto-detect is enabled
+-      infoMachineSettings.leveling = BL_ABL;
+-    #endif
+-  }
+-
+-  if (infoMachineSettings.leveling != BL_DISABLED && infoMachineSettings.EEPROM == 1 && infoSettings.auto_load_leveling == 1)
+-    mustStoreCmd("M420 S1\n");
+-
+-  mustStoreCmd("M503 S0\n");
+-  mustStoreCmd("G90\n");  // set to absolute positioning
+-
+-  if (infoSettings.hotend_count > 0)
+-  {
+-    // this is good, but we need to set the extruder number first, and it's defaulting to 1
+-    mustStoreCmd("M82\n");  // set extruder to absolute mode
+-  }
+-
+-  if (infoSettings.led_always_on == 1)
+-    LED_SendColor(&ledColor);  // set (neopixel) LED light to current color (initialized in HW_Init function)
++  // nothing is sent here: the screen may have restarted in the middle of a print from the Pi
+ }
+ 
+ // get flash used percentage
+@@ -295,61 +267,6 @@ float flashUsedPercentage(void)
+   return percent;
+ }
+ 
+-// check font/icon/config signature in SPI flash for update
+-void checkflashSign(void)
+-{
+-  //cur_flash_sign[lang_sign] = flash_sign[lang_sign];  // ignore language signature not implemented yet
+-
+-  bool statusfont = getFlashSignStatus(font_sign);
+-  bool statusconfig = getFlashSignStatus(config_sign);
+-  bool statuslang = getFlashSignStatus(lang_sign);
+-  bool statusicon = getFlashSignStatus(icon_sign);
+-
+-  if (!statuslang)
+-    infoSettings.language = LANG_DEFAULT;
+-
+-  if (!statusfont || !statusicon || !statusconfig)
+-  {
+-    int ypos = BYTE_HEIGHT + 5;
+-
+-    GUI_Clear(BLACK);
+-    GUI_DispString(5, 5, (uint8_t *) "Found outdated data:");
+-
+-    ypos += BYTE_HEIGHT;
+-
+-    if (statusfont)
+-      GUI_DispString(10, ypos, (uint8_t *) "Fonts: OK");
+-    else
+-      GUI_DispString(10, ypos, (uint8_t *) "Fonts: Update required");
+-
+-    ypos += BYTE_HEIGHT;
+-
+-    if (statusconfig)
+-      GUI_DispString(10, ypos, (uint8_t *) "Config: OK");
+-    else
+-      GUI_DispString(10, ypos, (uint8_t *) "Config: Update required");
+-
+-    ypos += BYTE_HEIGHT;
+-
+-    if (statuslang)
+-      GUI_DispString(10, ypos, (uint8_t *) "Language: OK");
+-    else
+-      GUI_DispString(10, ypos, (uint8_t *) "Language: Update required(Optional)");
+-
+-    ypos += BYTE_HEIGHT;
+-
+-    if (statusicon)
+-      GUI_DispString(10, ypos, (uint8_t *) "Icons: OK");
+-    else
+-      GUI_DispString(10, ypos, (uint8_t *) "Icons: Update required");
+-
+-    ypos += BYTE_HEIGHT;
+-    GUI_DispStringInRectEOL(10, ypos + 10, LCD_WIDTH, LCD_HEIGHT, (uint8_t *) "Insert the SD card with the required\n"
+-                                                                              "files and press the reset button\nto update.");
+-    while (1);
+-  }
+-}
+-
+ // get sign status from SPI flash
+ bool getFlashSignStatus(int index)
+ {
+diff --git a/TFT/src/User/API/Settings.h b/TFT/src/User/API/Settings.h
+index 5332188..336dcf0 100644
+--- a/TFT/src/User/API/Settings.h
++++ b/TFT/src/User/API/Settings.h
+@@ -362,7 +362,6 @@ void initMachineSettings(void);     // init machine settings data with default v
+ void setupMachine(FW_TYPE fwType);  // setup machine settings
+ 
+ float flashUsedPercentage(void);     // get flash used percentage
+-void checkflashSign(void);           // check font/icon/config signature in SPI flash for update
+ bool getFlashSignStatus(int index);  // get sign status from SPI flash
+ 
+ #ifdef __cplusplus
+diff --git a/TFT/src/User/API/Temperature.c b/TFT/src/User/API/Temperature.c
+index e26cbe0..875701a 100644
+--- a/TFT/src/User/API/Temperature.c
++++ b/TFT/src/User/API/Temperature.c
+@@ -1,5 +1,6 @@
+ #include "Temperature.h"
+ #include "includes.h"
++#include "ui_pages.h"
+ 
+ #define HEATING_TIMEOUT    300000  // 5 minutes (1 sec is 1000)
+ #define AUTOREPORT_TIMEOUT 3000    // 3 second grace period
+@@ -308,6 +309,6 @@ void loopCheckHeater(void)
+     }
+   }
+ 
+-  if (MENU_IS_NOT(menuHeat) && !heatIsWaiting())
++  if (!uiShows(PAGE_HEAT) && !heatIsWaiting())
+     heatSetUpdateSeconds(TEMPERATURE_QUERY_SLOW_SECONDS);
+ }
+diff --git a/TFT/src/User/API/Touch_Screen.c b/TFT/src/User/API/Touch_Screen.c
+index f3e7401..22b354e 100644
+--- a/TFT/src/User/API/Touch_Screen.c
++++ b/TFT/src/User/API/Touch_Screen.c
+@@ -1,6 +1,7 @@
+ #include "Touch_Screen.h"
+ #include "includes.h"
+ #include "GPIO_Init.h"
++#include "ui_glue.h"
+ 
+ #if defined(MKS_TFT35_V1_0)
+   // touch screen X, Y channels are swapped for MKS_TFT35_V1_0.
+@@ -138,20 +139,10 @@ uint16_t KEY_GetValue(uint8_t totalRect, const GUI_RECT * menuRect)
+ 
+ static inline uint8_t TS_CalibrationEnsure(uint16_t x, uint16_t y)
+ {
+-  uint32_t i;
+   uint16_t tp_x, tp_y;
+   int lcd_x, lcd_y;
+ 
+-  GUI_SetColor(BLACK);
+-  GUI_FillCircle(x, y, 5);
+-
+-  for (i = 0; i < 10; i++)
+-  {
+-    GUI_DrawPoint(x + i, y);
+-    GUI_DrawPoint(x - i, y);
+-    GUI_DrawPoint(x, y + i);
+-    GUI_DrawPoint(x, y - i);
+-  }
++  uiCrossPage(x, y, 0);
+ 
+   while (!TS_IsPressed());
+ 
+@@ -163,17 +154,14 @@ static inline uint8_t TS_CalibrationEnsure(uint16_t x, uint16_t y)
+ 
+   if (lcd_x < x + TS_ERR_RANGE && lcd_x > x - TS_ERR_RANGE && lcd_y > y - TS_ERR_RANGE && lcd_y < y + TS_ERR_RANGE)
+   {
+-    GUI_DispStringCenter(LCD_WIDTH / 2, LCD_HEIGHT - 40, LABEL_ADJUST_OK);
++    uiCrossPage(x, y, 1);
+     Delay_ms(1000);
+   }
+   else
+   {
+     while (TS_IsPressed());
+ 
+-    GUI_SetColor(RED);
+-    GUI_DispStringCenter(LCD_WIDTH / 2, LCD_HEIGHT - 40, LABEL_ADJUST_FAILED);
+-    GUI_DispDec(0, 0, lcd_x, 3, 0);
+-    GUI_DispDec(0, 20, lcd_y, 3, 0);
++    uiCrossPage(x, y, 2);
+     Delay_ms(1000);
+ 
+     return 0;
+@@ -188,28 +176,12 @@ void TS_Calibrate(void)
+   uint32_t LCD_Y[3] = {40, 40, LCD_HEIGHT - 40};
+   uint16_t TP_X[3], TP_Y[3];
+   uint32_t tp_num = 0;
+-  int i;
+ 
+   do
+   {
+-    GUI_Clear(WHITE);
+-    GUI_SetColor(BLACK);
+-    GUI_SetBkColor(WHITE);
+-    GUI_DispStringCenter(LCD_WIDTH / 2, 5, LABEL_ADJUST_TITLE);
+-    GUI_DispStringCenter(LCD_WIDTH / 2, 25, LABEL_ADJUST_INFO);
+-    GUI_SetColor(RED);
+-
+     for (tp_num = 0; tp_num < 3; tp_num++)
+     {
+-      GUI_FillCircle(LCD_X[tp_num], LCD_Y[tp_num], 3);
+-
+-      for (i = 0; i < 10; i++)
+-      {
+-        GUI_DrawPoint(LCD_X[tp_num] + i, LCD_Y[tp_num]);
+-        GUI_DrawPoint(LCD_X[tp_num] - i, LCD_Y[tp_num]);
+-        GUI_DrawPoint(LCD_X[tp_num], LCD_Y[tp_num] + i);
+-        GUI_DrawPoint(LCD_X[tp_num], LCD_Y[tp_num] - i);
+-      }
++      uiCrossPage(LCD_X[tp_num], LCD_Y[tp_num], 0);
+ 
+       while (TS_IsPressed() == false);
+ 
+@@ -226,7 +198,5 @@ void TS_Calibrate(void)
+     D = ((YL1 - YL3) * (Y2 - Y3) - (YL2 - YL3) * (Y1 - Y3));
+     E = ((X1 - X3) * (YL2 - YL3) - (YL1 - YL3) * (X2 - X3));
+     F = (Y1 * (X3 * YL2 - X2 * YL3) + Y2 * (X1 * YL3 - X3 * YL1) + Y3 * (X2 * YL1 - X1 * YL2));
+-  } while (TS_CalibrationEnsure(LCD_WIDTH / 2, LCD_HEIGHT / 2) == 0);
+-
+-  GUI_RestoreColorDefault();
++  } while (K == 0 || TS_CalibrationEnsure(LCD_WIDTH / 2, LCD_HEIGHT / 2) == 0);  // K: three times the same point
+ }
+diff --git a/TFT/src/User/API/Vfs/vfs.c b/TFT/src/User/API/Vfs/vfs.c
+index a7af958..78b2a82 100644
+--- a/TFT/src/User/API/Vfs/vfs.c
++++ b/TFT/src/User/API/Vfs/vfs.c
+@@ -4,7 +4,7 @@
+ static bool volumeSrcStatus[FF_VOLUMES]             = {false, false};  // volume exist detect
+ static uint8_t (* volumeInserted[FF_VOLUMES])(void) = {SD_CD_Inserted, USBH_USR_Inserted};
+ 
+-MYFILE infoFile = {FS_TFT_SD, BOARD_SD, "?:", {0}, {0}, {0}, {0}, 0, 0, 0, 0, false};
++MYFILE infoFile;  // the path "?:" comes from uiStart(). As a start value here, the whole structure would take 4.5 KB of the program
+ 
+ void setPrintModelIcon(bool exist)
+ {
+@@ -27,10 +27,6 @@ TCHAR * getFS(void)
+     case FS_TFT_USB:
+       return USB_ROOT_DIR;
+ 
+-    case FS_ONBOARD_MEDIA:
+-    case FS_ONBOARD_MEDIA_REMOTE:
+-      return infoMachineSettings.firmwareType != FW_REPRAPFW ? "oMD:" : "gcodes";
+-
+     case FS_REMOTE_HOST:
+       return "Remote printing...";
+ 
+@@ -50,12 +46,6 @@ bool mountFS(void)
+     case FS_TFT_USB:
+       return mountUSBDisk();
+ 
+-    case FS_ONBOARD_MEDIA:
+-      if (isPrintingFromOnboard())
+-        return true;  // no mount while printing
+-
+-      return mountGcodeSDCard();
+-
+     default:
+       return false;
+   }
+@@ -70,9 +60,6 @@ bool scanPrintFiles(void)
+     case FS_TFT_USB:
+       return scanPrintFilesFatFs();
+ 
+-    case FS_ONBOARD_MEDIA:
+-      return scanPrintFilesGcodeFs();
+-
+     default:
+       return false;
+   }
+diff --git a/TFT/src/User/API/Vfs/vfs.h b/TFT/src/User/API/Vfs/vfs.h
+index 7670ebf..f7b0324 100644
+--- a/TFT/src/User/API/Vfs/vfs.h
++++ b/TFT/src/User/API/Vfs/vfs.h
+@@ -20,8 +20,6 @@ typedef enum
+ {
+   FS_TFT_SD,
+   FS_TFT_USB,
+-  FS_ONBOARD_MEDIA,
+-  FS_ONBOARD_MEDIA_REMOTE,
+   FS_REMOTE_HOST
+ } FILE_SOURCE;
+ 
+diff --git a/TFT/src/User/API/config.c b/TFT/src/User/API/config.c
+index 8d80996..74bbfb1 100644
+--- a/TFT/src/User/API/config.c
++++ b/TFT/src/User/API/config.c
+@@ -1,11 +1,11 @@
+ #include "config.h"
+ #include "includes.h"
++#include "ui_glue.h"
+ 
+ // after changing/adding/removing a config, change the CONFIG_FLASH_SIGN in Settings.h and PARA_SIGN in FlashStore.c
+ 
+ //-----------------------------General Settings
+ #define CONFIG_SERIAL_PORT           "serial_port:"
+-#define CONFIG_COMMAND_CHECKSUM      "command_checksum:"
+ #define CONFIG_ADVANCED_OK           "advanced_ok:"
+ #define CONFIG_TX_SLOTS              "tx_slots:"
+ #define CONFIG_TX_DELAY              "tx_delay:"
+@@ -208,12 +208,6 @@ typedef enum
+   CSTAT_SPI_WRITE_FAIL,
+ } CONFIG_STATS;
+ 
+-static const GUI_RECT  rectTitleline     = {0,               BYTE_HEIGHT+4,      LCD_WIDTH,                BYTE_HEIGHT+6};
+-static const GUI_RECT  recterror         = {BYTE_WIDTH/2-2,  BYTE_HEIGHT*2+2,    LCD_WIDTH-BYTE_WIDTH/2+2, LCD_HEIGHT-(BYTE_HEIGHT*4)-4};
+-static const GUI_RECT  recterrortxt      = {BYTE_WIDTH/2,    BYTE_HEIGHT*2+4,    LCD_WIDTH-BYTE_WIDTH/2,   LCD_HEIGHT-(BYTE_HEIGHT*4)-6};
+-static const GUI_RECT  rectProgressframe = {BYTE_WIDTH/2-2, LCD_HEIGHT-(BYTE_HEIGHT*2+BYTE_HEIGHT/2), LCD_WIDTH-BYTE_WIDTH/2+2,LCD_HEIGHT-BYTE_HEIGHT/2};
+-static const GUI_POINT pointProgressText = {BYTE_WIDTH/2-2, LCD_HEIGHT-(BYTE_HEIGHT*4)};
+-
+ static const char * const preheatNames[] = PREHEAT_LABELS;
+ static const uint16_t preheatHotend[]    = PREHEAT_HOTEND;
+ static const uint16_t preheatBed[]       = PREHEAT_BED;
+@@ -234,72 +228,10 @@ static uint8_t customcode_index = 0;
+ static uint8_t customcode_good[CUSTOM_GCODES_COUNT];
+ static bool scheduleRotate = false;
+ 
+-static void drawProgressPage(char * title)
+-{
+-  GUI_Clear(BLACK);
+-  GUI_DispString(2, 2, (uint8_t *) title);
+-  GUI_FillRectColor(rectTitleline.x0, rectTitleline.y0, rectTitleline.x1, rectTitleline.y1, BLUE);
+-  GUI_DrawPrect(&rectProgressframe);
+-}
+-
+-static void drawProgress(void)
+-{
+-  char tempstr[50];
+-
+-  sprintf(tempstr, "Total keywords found: %d", foundkeys);
+-  GUI_DispString(pointProgressText.x, pointProgressText.y, (uint8_t *) tempstr);
+-
+-  uint16_t p = map(CurConfigFile->cur, 0, CurConfigFile->size, rectProgressframe.x0, rectProgressframe.x1);
+-
+-  GUI_FillRect(rectProgressframe.x0, rectProgressframe.y0, p, rectProgressframe.y1);
+-}
+-
++// a wrong line is not used. The first one is shown after the start, see uiBegin()
+ static void showError(CONFIG_STATS stat)
+ {
+-  char * ttl;
+-  char * txt;
+-  char tempstr[50];
+-
+-  GUI_SetBkColor(BLACK);
+-  GUI_SetColor(RED);
+-  GUI_ClearPrect(&recterrortxt);
+-  GUI_DrawPrect(&recterror);
+-
+-  switch (stat)
+-  {
+-    case CSTAT_INVALID_VALUE:
+-      GUI_SetColor(ORANGE);
+-      ttl = "Invalid Value(s) in:";
+-      txt = cur_line;
+-      break;
+-
+-    case CSTAT_UNKNOWN_KEYWORD:
+-      ttl = "Invalid Keyword:";
+-      txt = cur_line;
+-      break;
+-
+-    case CSTAT_FILE_NOTOPEN:
+-      ttl = "Error:";
+-      sprintf(tempstr, "Unable to open %s", CONFIG_FILE_PATH);
+-      txt = tempstr;
+-      break;
+-
+-    case CSTAT_STORAGE_LOW:
+-      ttl = "Write Error:";
+-      txt = "Config size is larger than allocated size";
+-      break;
+-
+-    case CSTAT_FILE_INVALID:
+-    default:
+-      ttl = "Error:";
+-      txt = "Invalid config File";
+-      break;
+-  }
+-
+-  GUI_DispString(recterrortxt.x0, recterrortxt.y0, (uint8_t *) ttl);
+-  GUI_DispStringInRect(recterrortxt.x0, recterrortxt.y0 + (BYTE_HEIGHT * 2), recterrortxt.x1, recterrortxt.y1, (uint8_t *) txt);
+-  GUI_SetColor(WHITE);
+-  Delay_ms(5000);
++  uiConfigProblem(stat == CSTAT_INVALID_VALUE || stat == CSTAT_UNKNOWN_KEYWORD ? cur_line : "The file cannot be read");
+ }
+ 
+ // check if config keyword exits in the buffer line
+@@ -358,13 +290,13 @@ static bool inLimit(int val, int min, int max)
+ }
+ 
+ // get the int after config keyword
+-static inline int config_int(void)
++static int config_int(void)
+ {
+   return strtol(&cur_line[c_index], NULL, 10);
+ }
+ 
+ // get valid int value or old value
+-static inline int valid_intValue(int min, int max, int defaultVal)
++static int valid_intValue(int min, int max, int defaultVal)
+ {
+   if (inLimit(config_int(), min, max))
+     return config_int();
+@@ -388,7 +320,7 @@ static inline float config_float(void)
+ }
+ 
+ // get valid float value or old value
+-static inline float valid_floatValue(float min, float max, float defaultVal)
++static float valid_floatValue(float min, float max, float defaultVal)
+ {
+   if (inLimit(config_float(), min, max))
+     return config_float();
+@@ -396,43 +328,32 @@ static inline float valid_floatValue(float min, float max, float defaultVal)
+   return defaultVal;
+ }
+ 
+-// check if value is hex format
+-static inline bool config_is_hex(void)
++// the number after a key into a field of 16 bits
++static void setNumber(void * field, int min, int max)
+ {
+-  return (strstr(&cur_line[c_index], "0x") != NULL);
++  SET_VALID_INT_VALUE(*(uint16_t *) field, min, max);
+ }
+ 
+-// get the hex after config keyword
+-static inline uint32_t config_hex(void)
++// "S1000 N3000 F5000": each key is one letter
++static void setNumbers(const char * keys, void * fields, int min, int max)
+ {
+-  return strtol(&cur_line[c_index], NULL, 16);
+-}
++  uint16_t * field = fields;
+ 
+-// convert RGB888 to RGB565
+-static inline uint16_t RGB888_to_RGB565(uint32_t rgb888)
+-{
+-  uint8_t r = ((rgb888 >> 16) & 0xFF) >> 3;  // R5
+-  uint8_t g = ((rgb888 >> 8) & 0xFF) >> 2;   // G6
+-  uint8_t b = (rgb888 & 0xFF) >> 3;          // B5
+-
+-  return ((r << 11) | (g << 5) | b);
++  for (char key[2] = {0}; (key[0] = *keys) != 0; keys++, field++)
++    if (key_seen(key)) setNumber(field, min, max);
+ }
+ 
+-static inline void config_set_color(uint16_t * color_src)
++// what stands behind the key, if it is not too long
++static void setText(char * to, const char * from, int min, int max)
+ {
+-  if (config_is_hex())
+-  {
+-    *color_src = RGB888_to_RGB565(config_hex());
+-  }
+-  else if (inLimit(config_int(), 0, LCD_COLOR_COUNT - 1))
+-  {
+-    *color_src = lcd_colors[config_int()];
+-  }
++  if (inLimit(strlen(from), min, max)) strcpy(to, from);
+ }
+ 
+ // parse the keyword values in the buffer
+ static void parseConfigKey(uint16_t index)
+ {
++  const char * text = strchr(cur_line, ':') + 1;
++
+   switch (index)
+   {
+     //----------------------------General Settings
+@@ -444,9 +365,8 @@ static void parseConfigKey(uint16_t index)
+       if (key_seen("P4:")) SET_VALID_INT_VALUE(infoSettings.serial_port[3], 0, BAUDRATE_COUNT - 1);
+       break;
+ 
+-    case C_INDEX_COMMAND_CHECKSUM:
+     case C_INDEX_ADVANCED_OK:
+-      SET_BIT_VALUE(infoSettings.general_settings, ((index - C_INDEX_COMMAND_CHECKSUM) + INDEX_COMMAND_CHECKSUM), getOnOff());
++      SET_BIT_VALUE(infoSettings.general_settings, INDEX_ADVANCED_OK, getOnOff());
+       break;
+ 
+     case C_INDEX_TX_SLOTS:
+@@ -458,11 +378,11 @@ static void parseConfigKey(uint16_t index)
+       break;
+ 
+     case C_INDEX_TX_PREFETCH:
+-    case C_INDEX_EMULATED_M600:
+-    case C_INDEX_EMULATED_M109_M190:
+-    case C_INDEX_EVENT_LED:
++      SET_BIT_VALUE(infoSettings.general_settings, INDEX_TX_PREFETCH, getOnOff());
++      break;
++
+     case C_INDEX_FILE_COMMENT_PARSING:
+-      SET_BIT_VALUE(infoSettings.general_settings, ((index - C_INDEX_TX_PREFETCH) + INDEX_TX_PREFETCH), getOnOff());
++      SET_BIT_VALUE(infoSettings.general_settings, INDEX_FILE_COMMENT_PARSING, getOnOff());
+       break;
+ 
+     //----------------------------UI Settings
+@@ -475,58 +395,6 @@ static void parseConfigKey(uint16_t index)
+       }
+       break;
+ 
+-    case C_INDEX_LANGUAGE:
+-      SET_VALID_INT_VALUE(infoSettings.language, 0, LANGUAGE_NUM - 1);
+-      break;
+-
+-    case C_INDEX_STATUS_SCREEN:
+-      infoSettings.status_screen = getOnOff();
+-      break;
+-
+-    case C_INDEX_TITLE_BG_COLOR:
+-      config_set_color(&infoSettings.title_bg_color);
+-      break;
+-
+-    case C_INDEX_MENU_BG_COLOR:
+-      config_set_color(&infoSettings.bg_color);
+-      break;
+-
+-    case C_INDEX_MENU_FONT_COLOR:
+-      config_set_color(&infoSettings.font_color);
+-      break;
+-
+-    case C_INDEX_REMINDER_FONT_COLOR:
+-      config_set_color(&infoSettings.reminder_color);
+-      break;
+-
+-    case C_INDEX_STATUS_FONT_COLOR:
+-      config_set_color(&infoSettings.status_color);
+-      break;
+-
+-    case C_INDEX_STATUS_XYZ_BG_COLOR:
+-      config_set_color(&infoSettings.status_xyz_bg_color);
+-      break;
+-
+-    case C_INDEX_LIST_BORDER_COLOR:
+-      config_set_color(&infoSettings.list_border_color);
+-      break;
+-
+-    case C_INDEX_LIST_BUTTON_BG_COLOR:
+-      config_set_color(&infoSettings.list_button_bg_color);
+-      break;
+-
+-    case C_INDEX_MESH_MIN_COLOR:
+-      config_set_color(&infoSettings.mesh_min_color);
+-      break;
+-
+-    case C_INDEX_MESH_MAX_COLOR:
+-      config_set_color(&infoSettings.mesh_max_color);
+-      break;
+-
+-    case C_INDEX_TERMINAL_COLOR_SCHEME:
+-      SET_VALID_INT_VALUE(infoSettings.terminal_color_scheme, MIN_COLOR_SCHEME, MAX_COLOR_SCHEME);
+-      break;
+-
+     case C_INDEX_ACK_NOTIFICATION:
+       SET_VALID_INT_VALUE(infoSettings.ack_notification, MIN_ACK_NOTIF, MAX_ACK_NOTIF);
+       break;
+@@ -535,22 +403,10 @@ static void parseConfigKey(uint16_t index)
+       SET_VALID_INT_VALUE(infoSettings.files_sort_by, 0, SORT_BY_COUNT);
+       break;
+ 
+-    case C_INDEX_FILES_LIST_MODE:
+-      infoSettings.files_list_mode = getOnOff();
+-      break;
+-
+     case C_INDEX_FILENAME_EXTENSION:
+       infoSettings.filename_extension = getOnOff();
+       break;
+ 
+-    case C_INDEX_FAN_SPEED_PERCENTAGE:
+-      infoSettings.fan_percentage = getOnOff();
+-      break;
+-
+-    case C_INDEX_PERSISTENT_INFO:
+-      infoSettings.persistent_info = getOnOff();
+-      break;
+-
+     case C_INDEX_TERMINAL_ACK:
+       infoSettings.terminal_ack = getOnOff();
+       break;
+@@ -563,59 +419,6 @@ static void parseConfigKey(uint16_t index)
+       SET_VALID_INT_VALUE(infoSettings.prog_source, MIN_PROG_SOURCE, MAX_PROG_SOURCE);
+       break;
+ 
+-    case C_INDEX_PROG_DISP_TYPE:
+-      SET_VALID_INT_VALUE(infoSettings.prog_disp_type, MIN_PROG_DISP_TYPE, MAX_PROG_DISP_TYPE);
+-      break;
+-
+-    case C_INDEX_LAYER_DISP_TYPE:
+-      SET_VALID_INT_VALUE(infoSettings.layer_disp_type, MIN_LAYER_DISP_TYPE, MAX_LAYER_DISP_TYPE);
+-      break;
+-
+-    //----------------------------Marlin Mode Settings (only for TFT24 V1.1 & TFT28/TFT35/TFT43/TFT50/TFT70 V3.0)
+-
+-    #ifdef HAS_EMULATOR
+-
+-      case C_INDEX_MODE:
+-        SET_VALID_INT_VALUE(infoSettings.mode, 0, MAX_MODE_COUNT - 1);
+-        break;
+-
+-      case C_INDEX_SERIAL_ALWAYS_ON:
+-        infoSettings.serial_always_on = getOnOff();
+-        break;
+-
+-      case C_INDEX_MARLIN_BG_COLOR:
+-        config_set_color(&infoSettings.marlin_bg_color);
+-        break;
+-
+-      case C_INDEX_MARLIN_FONT_COLOR:
+-        config_set_color(&infoSettings.marlin_font_color);
+-        break;
+-
+-      case C_INDEX_MARLIN_FULLSCREEN:
+-        infoSettings.marlin_fullscreen = getOnOff();
+-        break;
+-
+-      case C_INDEX_MARLIN_SHOW_TITLE:
+-        infoSettings.marlin_show_title = getOnOff();
+-        break;
+-
+-      case C_INDEX_MARLIN_TITLE:
+-      {
+-        char * pchr = strchr(cur_line, ':') + 1;
+-        int utf8len = getUTF8Length((uint8_t *) pchr);
+-        int bytelen = strlen(pchr) + 1;
+-
+-        if (inLimit(utf8len, MIN_NAME_LENGTH, MAX_STRING_LENGTH) && inLimit(bytelen, MIN_NAME_LENGTH, MAX_GCODE_LENGTH))
+-          strcpy(configStringsStore->marlin_title, pchr);
+-        break;
+-      }
+-
+-      case C_INDEX_MARLIN_TYPE:
+-        SET_VALID_INT_VALUE(infoSettings.marlin_type, 0, MODE_TYPE_COUNT - 1);
+-        break;
+-
+-    #endif  // ST7920_EMULATOR || LCD2004_EMULATOR
+-
+     //----------------------------Printer / Machine Settings
+ 
+     case C_INDEX_HOTEND_COUNT:
+@@ -626,10 +429,6 @@ static void parseConfigKey(uint16_t index)
+       infoSettings.bed_en = getOnOff();
+       break;
+ 
+-    case C_INDEX_HEATED_CHAMBER:
+-      infoSettings.chamber_en = getOnOff();
+-      break;
+-
+     case C_INDEX_EXT_COUNT:
+       SET_VALID_INT_VALUE(infoSettings.ext_count, 0, MAX_EXT_COUNT);
+       break;
+@@ -638,64 +437,40 @@ static void parseConfigKey(uint16_t index)
+       SET_VALID_INT_VALUE(infoSettings.fan_count, 1, MAX_FAN_COUNT);
+       break;
+ 
+-    case C_INDEX_CONTROLLER_FAN:
+-      infoSettings.ctrl_fan_en = getOnOff();
+-      break;
+-
+     case C_INDEX_MAX_TEMP:
+-      if (key_seen("T0:")) SET_VALID_INT_VALUE(infoSettings.max_temp[NOZZLE0], MIN_TOOL_TEMP, MAX_TOOL_TEMP);
+-      if (key_seen("T1:")) SET_VALID_INT_VALUE(infoSettings.max_temp[NOZZLE1], MIN_TOOL_TEMP, MAX_TOOL_TEMP);
+-      if (key_seen("T2:")) SET_VALID_INT_VALUE(infoSettings.max_temp[NOZZLE2], MIN_TOOL_TEMP, MAX_TOOL_TEMP);
+-      if (key_seen("T3:")) SET_VALID_INT_VALUE(infoSettings.max_temp[NOZZLE3], MIN_TOOL_TEMP, MAX_TOOL_TEMP);
+-      if (key_seen("T4:")) SET_VALID_INT_VALUE(infoSettings.max_temp[NOZZLE4], MIN_TOOL_TEMP, MAX_TOOL_TEMP);
+-      if (key_seen("T5:")) SET_VALID_INT_VALUE(infoSettings.max_temp[NOZZLE5], MIN_TOOL_TEMP, MAX_TOOL_TEMP);
+-      if (key_seen("BED:")) SET_VALID_INT_VALUE(infoSettings.max_temp[BED], MIN_BED_TEMP, MAX_BED_TEMP);
+-      if (key_seen("CHAMBER:")) SET_VALID_INT_VALUE(infoSettings.max_temp[CHAMBER], MIN_CHAMBER_TEMP, MAX_CHAMBER_TEMP);
+-      break;
++      for (uint8_t i = NOZZLE0; i <= NOZZLE5; i++)
++      {
++        char key[] = {'T', '0' + i, ':', 0};
+ 
+-    case C_INDEX_MIN_TEMP:
+-      SET_VALID_INT_VALUE(infoSettings.min_ext_temp, MIN_TOOL_TEMP, MAX_TOOL_TEMP);
++        if (key_seen(key)) setNumber(&infoSettings.max_temp[i], MIN_TOOL_TEMP, MAX_TOOL_TEMP);
++      }
++
++      if (key_seen("BED:")) setNumber(&infoSettings.max_temp[BED], MIN_BED_TEMP, MAX_BED_TEMP);
++      if (key_seen("CHAMBER:")) setNumber(&infoSettings.max_temp[CHAMBER], MIN_CHAMBER_TEMP, MAX_CHAMBER_TEMP);
+       break;
+ 
+-    case C_INDEX_FAN_MAX:
+-      if (key_seen("F0:")) SET_VALID_INT_VALUE(infoSettings.fan_max[0], MIN_FAN_SPEED, MAX_FAN_SPEED);
+-      if (key_seen("F1:")) SET_VALID_INT_VALUE(infoSettings.fan_max[1], MIN_FAN_SPEED, MAX_FAN_SPEED);
+-      if (key_seen("F2:")) SET_VALID_INT_VALUE(infoSettings.fan_max[2], MIN_FAN_SPEED, MAX_FAN_SPEED);
+-      if (key_seen("F3:")) SET_VALID_INT_VALUE(infoSettings.fan_max[3], MIN_FAN_SPEED, MAX_FAN_SPEED);
+-      if (key_seen("F4:")) SET_VALID_INT_VALUE(infoSettings.fan_max[4], MIN_FAN_SPEED, MAX_FAN_SPEED);
+-      if (key_seen("F5:")) SET_VALID_INT_VALUE(infoSettings.fan_max[5], MIN_FAN_SPEED, MAX_FAN_SPEED);
+-      if (key_seen("CtA:")) SET_VALID_INT_VALUE(infoSettings.fan_max[6], MIN_FAN_SPEED, MAX_FAN_SPEED);
+-      if (key_seen("CtI:")) SET_VALID_INT_VALUE(infoSettings.fan_max[7], MIN_FAN_SPEED, MAX_FAN_SPEED);
++    case C_INDEX_MIN_TEMP:
++      setNumber(&infoSettings.min_ext_temp, MIN_TOOL_TEMP, MAX_TOOL_TEMP);
+       break;
+ 
+     case C_INDEX_SIZE_MIN:
+-      if (key_seen("X")) SET_VALID_INT_VALUE(infoSettings.machine_size_min[X_AXIS], MIN_SIZE_LIMIT, MAX_SIZE_LIMIT);
+-      if (key_seen("Y")) SET_VALID_INT_VALUE(infoSettings.machine_size_min[Y_AXIS], MIN_SIZE_LIMIT, MAX_SIZE_LIMIT);
+-      if (key_seen("Z")) SET_VALID_INT_VALUE(infoSettings.machine_size_min[Z_AXIS], MIN_SIZE_LIMIT, MAX_SIZE_LIMIT);
++      setNumbers("XYZ", infoSettings.machine_size_min, MIN_SIZE_LIMIT, MAX_SIZE_LIMIT);
+       break;
+ 
+     case C_INDEX_SIZE_MAX:
+-      if (key_seen("X")) SET_VALID_INT_VALUE(infoSettings.machine_size_max[X_AXIS], MIN_SIZE_LIMIT, MAX_SIZE_LIMIT);
+-      if (key_seen("Y")) SET_VALID_INT_VALUE(infoSettings.machine_size_max[Y_AXIS], MIN_SIZE_LIMIT, MAX_SIZE_LIMIT);
+-      if (key_seen("Z")) SET_VALID_INT_VALUE(infoSettings.machine_size_max[Z_AXIS], MIN_SIZE_LIMIT, MAX_SIZE_LIMIT);
++      setNumbers("XYZ", infoSettings.machine_size_max, MIN_SIZE_LIMIT, MAX_SIZE_LIMIT);
+       break;
+ 
+     case C_INDEX_XY_SPEED:
+-      if (key_seen("S")) SET_VALID_INT_VALUE(infoSettings.xy_speed[0], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+-      if (key_seen("N")) SET_VALID_INT_VALUE(infoSettings.xy_speed[1], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+-      if (key_seen("F")) SET_VALID_INT_VALUE(infoSettings.xy_speed[2], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
++      setNumbers("SNF", infoSettings.xy_speed, MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+       break;
+ 
+     case C_INDEX_Z_SPEED:
+-      if (key_seen("S")) SET_VALID_INT_VALUE(infoSettings.z_speed[0], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+-      if (key_seen("N")) SET_VALID_INT_VALUE(infoSettings.z_speed[1], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+-      if (key_seen("F")) SET_VALID_INT_VALUE(infoSettings.z_speed[2], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
++      setNumbers("SNF", infoSettings.z_speed, MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+       break;
+ 
+     case C_INDEX_EXT_SPEED:
+-      if (key_seen("S")) SET_VALID_INT_VALUE(infoSettings.ext_speed[0], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+-      if (key_seen("N")) SET_VALID_INT_VALUE(infoSettings.ext_speed[1], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+-      if (key_seen("F")) SET_VALID_INT_VALUE(infoSettings.ext_speed[2], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
++      setNumbers("SNF", infoSettings.ext_speed, MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+       break;
+ 
+     case C_INDEX_AUTO_LOAD_LEVELING:
+@@ -706,18 +481,6 @@ static void parseConfigKey(uint16_t index)
+       SET_VALID_INT_VALUE(infoSettings.onboard_sd, MIN_ONBOARD_SD, MAX_ONBOARD_SD);
+       break;
+ 
+-    case C_INDEX_M27_REFRESH_TIME:
+-      SET_VALID_INT_VALUE(infoSettings.m27_refresh_time, MIN_DELAY_SEC, MAX_DELAY_SEC);
+-      break;
+-
+-    case C_INDEX_M27_ALWAYS_ACTIVE:
+-      infoSettings.m27_active = getOnOff();
+-      break;
+-
+-    case C_INDEX_LONG_FILENAME:
+-      SET_VALID_INT_VALUE(infoSettings.long_filename, MIN_LONG_FILENAME, MAX_LONG_FILENAME);
+-      break;
+-
+     case C_INDEX_PAUSE_RETRACT:
+       if (key_seen("R")) SET_VALID_FLOAT_VALUE(infoSettings.pause_retract_len, MIN_RETRACT_LIMIT, MAX_RETRACT_LIMIT);
+       if (key_seen("P")) SET_VALID_FLOAT_VALUE(infoSettings.resume_purge_len, MIN_RETRACT_LIMIT, MAX_RETRACT_LIMIT);
+@@ -733,26 +496,7 @@ static void parseConfigKey(uint16_t index)
+       break;
+ 
+     case C_INDEX_PAUSE_FEEDRATE:
+-      if (key_seen("XY")) SET_VALID_INT_VALUE(infoSettings.pause_feedrate[FEEDRATE_XY], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+-      if (key_seen("Z")) SET_VALID_INT_VALUE(infoSettings.pause_feedrate[FEEDRATE_Z], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+-      if (key_seen("E")) SET_VALID_INT_VALUE(infoSettings.pause_feedrate[FEEDRATE_E], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+-      break;
+-
+-    case C_INDEX_LEVEL_EDGE_DISTANCE:
+-      SET_VALID_INT_VALUE(infoSettings.level_edge, MIN_Z_POS_LIMIT, MAX_SIZE_LIMIT);
+-      break;
+-
+-    case C_INDEX_LEVEL_Z_POS:
+-      SET_VALID_FLOAT_VALUE(infoSettings.level_z_pos, MIN_Z_POS_LIMIT, MAX_SIZE_LIMIT);
+-      break;
+-
+-    case C_INDEX_LEVEL_Z_RAISE:
+-      SET_VALID_FLOAT_VALUE(infoSettings.level_z_raise, MIN_Z_POS_LIMIT, MAX_SIZE_LIMIT);
+-      break;
+-
+-    case C_INDEX_LEVEL_FEEDRATE:
+-      if (key_seen("XY")) SET_VALID_INT_VALUE(infoSettings.level_feedrate[FEEDRATE_XY], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
+-      if (key_seen("Z")) SET_VALID_INT_VALUE(infoSettings.level_feedrate[FEEDRATE_Z], MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);
++      setNumbers("YZE", infoSettings.pause_feedrate, MIN_SPEED_LIMIT, MAX_SPEED_LIMIT);  // XY, Z, E
+       break;
+ 
+     case C_INDEX_INVERTED_AXIS:
+@@ -764,22 +508,6 @@ static void parseConfigKey(uint16_t index)
+       if (key_seen("LY")) SET_BIT_VALUE(infoSettings.inverted_axis, E_AXIS, getOnOff());
+       break;
+ 
+-    case C_INDEX_PROBING_Z_OFFSET:
+-      infoSettings.probing_z_offset = getOnOff();
+-      break;
+-
+-    case C_INDEX_PROBING_Z_RAISE:
+-      SET_VALID_FLOAT_VALUE(infoSettings.probing_z_raise, MIN_PROBING_Z_RAISE, MAX_SIZE_LIMIT);
+-      break;
+-
+-    case C_INDEX_Z_STEPPERS_ALIGNMENT:
+-      infoSettings.z_steppers_alignment = getOnOff();
+-      break;
+-
+-    case C_INDEX_TOUCHMI_SENSOR:
+-      infoSettings.touchmi_sensor = getOnOff();
+-      break;
+-
+     case C_INDEX_PREHEAT_NAME_1:
+     case C_INDEX_PREHEAT_NAME_2:
+     case C_INDEX_PREHEAT_NAME_3:
+@@ -787,15 +515,7 @@ static void parseConfigKey(uint16_t index)
+     case C_INDEX_PREHEAT_NAME_5:
+     case C_INDEX_PREHEAT_NAME_6:
+     {
+-      char pchr[LINE_MAX_CHAR];
+-
+-      strcpy(pchr, strchr(cur_line, ':') + 1);
+-
+-      int utf8len = getUTF8Length((uint8_t *) pchr);
+-      int bytelen = strlen(pchr) + 1;
+-
+-      if (inLimit(utf8len, MIN_NAME_LENGTH, MAX_STRING_LENGTH) && inLimit(bytelen, MIN_NAME_LENGTH, MAX_STRING_LENGTH))
+-        strcpy(configPreheatStore->preheat_name[index - C_INDEX_PREHEAT_NAME_1], pchr);
++      setText(configPreheatStore->preheat_name[index - C_INDEX_PREHEAT_NAME_1], text, MIN_NAME_LENGTH, MAX_STRING_LENGTH - 1);
+       break;
+     }
+ 
+@@ -808,72 +528,11 @@ static void parseConfigKey(uint16_t index)
+     {
+       int val_index = index - C_INDEX_PREHEAT_TEMP_1;
+ 
+-      if (key_seen("T")) SET_VALID_INT_VALUE(configPreheatStore->preheat_hotend[val_index], MIN_TOOL_TEMP, MAX_TOOL_TEMP);
+-      if (key_seen("B")) SET_VALID_INT_VALUE(configPreheatStore->preheat_bed[val_index], MIN_BED_TEMP, MAX_BED_TEMP);
++      if (key_seen("T")) setNumber(&configPreheatStore->preheat_hotend[val_index], MIN_TOOL_TEMP, MAX_TOOL_TEMP);
++      if (key_seen("B")) setNumber(&configPreheatStore->preheat_bed[val_index], MIN_BED_TEMP, MAX_BED_TEMP);
+       break;
+     }
+ 
+-    //----------------------------Power Supply Settings (only if connected to TFT controller)
+-
+-    #ifdef PS_ON_PIN
+-      case C_INDEX_PS_ACTIVE_HIGH:
+-        infoSettings.ps_active_high = getOnOff();
+-        break;
+-
+-      case C_INDEX_PS_AUTO_SHUTDOWN:
+-        SET_VALID_INT_VALUE(infoSettings.auto_shutdown, MIN_AUTO_SHUTDOWN, MAX_AUTO_SHUTDOWN);
+-        break;
+-
+-      case C_INDEX_PS_AUTO_SHUTDOWN_TEMP:
+-        SET_VALID_INT_VALUE(infoSettings.auto_shutdown_temp, MIN_TOOL_TEMP, MAX_TOOL_TEMP);
+-        break;
+-    #endif
+-
+-    //----------------------------Filament Runout Settings (only if connected to TFT controller)
+-
+-    #ifdef FIL_RUNOUT_PIN
+-      case C_INDEX_FIL_RUNOUT:
+-        if (inLimit(config_int(), MIN_FIL_RUNOUT, MAX_FIL_RUNOUT))
+-        {
+-          SET_BIT_VALUE(infoSettings.runout, RUNOUT_ENABLED, GET_BIT(config_int(), RUNOUT_ENABLED));
+-          SET_BIT_VALUE(infoSettings.runout, RUNOUT_SENSOR_TYPE, GET_BIT(config_int(), RUNOUT_SENSOR_TYPE));
+-        }
+-        break;
+-
+-      case C_INDEX_FIL_RUNOUT_INVERTED:
+-      case C_INDEX_FIL_RUNOUT_NC:
+-        SET_BIT_VALUE(infoSettings.runout, (RUNOUT_INVERTED + (index - C_INDEX_FIL_RUNOUT_INVERTED)), getOnOff());
+-        break;
+-
+-      case C_INDEX_FIL_RUNOUT_NOISE:
+-        SET_VALID_INT_VALUE(infoSettings.runout_noise, MIN_DELAY_MS, MAX_DELAY_MS);
+-        break;
+-
+-      case C_INDEX_FIL_RUNOUT_DISTANCE:
+-        SET_VALID_INT_VALUE(infoSettings.runout_distance, MIN_RUNOUT_DISTANCE, MAX_RUNOUT_DISTANCE);
+-        break;
+-    #endif
+-
+-    //----------------------------Power Loss Recovery & BTT UPS Settings
+-
+-    #ifdef BTT_MINI_UPS
+-      case C_INDEX_PL_RECOVERY:
+-        infoSettings.plr = getOnOff();
+-        break;
+-
+-      case C_INDEX_PL_RECOVERY_HOME:
+-        infoSettings.plr_home = getOnOff();
+-        break;
+-
+-      case C_INDEX_PL_RECOVERY_Z_RAISE:
+-        SET_VALID_FLOAT_VALUE(infoSettings.plr_z_raise, MIN_Z_POS_LIMIT, MAX_SIZE_LIMIT);
+-        break;
+-
+-      case C_INDEX_BTT_MINI_UPS:
+-        infoSettings.btt_ups = getOnOff();
+-        break;
+-    #endif
+-
+     //----------------------------Other Device-Specific Settings
+ 
+     #ifdef BUZZER_PIN
+@@ -906,19 +565,6 @@ static void parseConfigKey(uint16_t index)
+         break;
+     #endif
+ 
+-    case C_INDEX_LED_COLOR:
+-      if (key_seen("R:")) SET_VALID_INT_VALUE(infoSettings.led_color[0], MIN_LED_COLOR_COMP, MAX_LED_COLOR_COMP);
+-      if (key_seen("G:")) SET_VALID_INT_VALUE(infoSettings.led_color[1], MIN_LED_COLOR_COMP, MAX_LED_COLOR_COMP);
+-      if (key_seen("B:")) SET_VALID_INT_VALUE(infoSettings.led_color[2], MIN_LED_COLOR_COMP, MAX_LED_COLOR_COMP);
+-      if (key_seen("W:")) SET_VALID_INT_VALUE(infoSettings.led_color[3], MIN_LED_COLOR_COMP, MAX_LED_COLOR_COMP);
+-      if (key_seen("P:")) SET_VALID_INT_VALUE(infoSettings.led_color[4], MIN_LED_COLOR_COMP, MAX_LED_COLOR_COMP);
+-      if (key_seen("I:")) SET_VALID_INT_VALUE(infoSettings.led_color[5], MIN_LED_COLOR_COMP, MAX_LED_COLOR_COMP);
+-      break;
+-
+-    case C_INDEX_LED_ALWAYS_ON:
+-      infoSettings.led_always_on = getOnOff();
+-      break;
+-
+     #ifdef KNOB_LED_COLOR_PIN
+       case C_INDEX_KNOB_LED_COLOR:
+         SET_VALID_INT_VALUE(infoSettings.knob_led_color, 0, KNOB_LED_COLOR_COUNT - 1);
+@@ -930,10 +576,6 @@ static void parseConfigKey(uint16_t index)
+           break;
+       #endif
+ 
+-      case C_INDEX_NEOPIXEL_PIXELS:
+-        SET_VALID_INT_VALUE(infoSettings.neopixel_pixels, 0, MAX_NEOPIXEL_PIXELS);
+-        infoSettings.neopixel_pixels = (infoSettings.neopixel_pixels == 0) ? NEOPIXEL_PIXELS : infoSettings.neopixel_pixels;
+-        break;
+     #endif
+ 
+     //----------------------------Custom G-code Commands
+@@ -954,16 +596,9 @@ static void parseConfigKey(uint16_t index)
+     case C_INDEX_CUSTOM_LABEL_14:
+     case C_INDEX_CUSTOM_LABEL_15:
+     {
+-      char pchr[LINE_MAX_CHAR];
+-
+-      strcpy(pchr, strchr(cur_line, ':') + 1);
+-
+-      int utf8len = getUTF8Length((uint8_t *) pchr);
+-      int bytelen = strlen(pchr) + 1;
+-
+-      if (inLimit(utf8len, MIN_NAME_LENGTH, MAX_GCODE_NAME_LENGTH) && inLimit(bytelen, MIN_NAME_LENGTH, MAX_GCODE_LENGTH))
++      if (inLimit(getUTF8Length((uint8_t *) text), MIN_NAME_LENGTH, MAX_GCODE_NAME_LENGTH) && inLimit(strlen(text) + 1, MIN_NAME_LENGTH, MAX_GCODE_LENGTH))
+       {
+-        strcpy(configCustomGcodes->name[customcode_index++], pchr);
++        strcpy(configCustomGcodes->name[customcode_index++], text);
+         customcode_good[index - C_INDEX_CUSTOM_LABEL_1] = 1;  // set name was found ok
+       }
+       else
+@@ -989,15 +624,11 @@ static void parseConfigKey(uint16_t index)
+     case C_INDEX_CUSTOM_GCODE_15:
+     {
+       int lineIndex = index - C_INDEX_CUSTOM_GCODE_1;  // actual gcode index in config file
+-      char pchr[LINE_MAX_CHAR];
+-
+-      strcpy(pchr, strchr(cur_line, ':') + 1);
+-
+-      int len = strlen(pchr) + 1;
++      int len = strlen(text) + 1;
+ 
+       // check if gcode length is ok and the name was ok
+       if (inLimit(len, MIN_GCODE_LENGTH, MAX_GCODE_LENGTH) && (customcode_good[lineIndex] == 1))
+-        strcpy(configCustomGcodes->gcode[customcode_index - 1], pchr);
++        strcpy(configCustomGcodes->gcode[customcode_index - 1], text);
+       else if (customcode_good[lineIndex] == 1)  // if name was ok but gcode is not ok then reduce count
+         customcode_index--;
+       break;
+@@ -1012,58 +643,16 @@ static void parseConfigKey(uint16_t index)
+       break;
+ 
+     case C_INDEX_START_GCODE:
+-    {
+-      char * pchr = strchr(cur_line, ':') + 1;
+-      int len = strlen(pchr);
+-
+-      if (inLimit(len, MIN_GCODE_LENGTH, MAX_GCODE_LENGTH))
+-      {
+-        strcpy(configPrintGcodes->start_gcode, pchr);
+-        #ifdef CONFIG_DEBUG
+-          GUI_DispStringInRect(recterrortxt.x0, recterrortxt.y0 + (BYTE_HEIGHT * 2), recterrortxt.x1, recterrortxt.y1,
+-                               (uint8_t *) configPrintGcodes->start_gcode);
+-          Delay_ms(1000);
+-          Delay_ms(1000);
+-        #endif
+-      }
++      setText(configPrintGcodes->start_gcode, text, MIN_GCODE_LENGTH, MAX_GCODE_LENGTH);
+       break;
+-    }
+ 
+     case C_INDEX_END_GCODE:
+-    {
+-      char * pchr = strchr(cur_line, ':') + 1;
+-      int len = strlen(pchr);
+-
+-      if (inLimit(len, MIN_GCODE_LENGTH, MAX_GCODE_LENGTH))
+-      {
+-        strcpy(configPrintGcodes->end_gcode, pchr);
+-        #ifdef CONFIG_DEBUG
+-          GUI_DispStringInRect(recterrortxt.x0, recterrortxt.y0 + (BYTE_HEIGHT * 2), recterrortxt.x1, recterrortxt.y1,
+-                               (uint8_t *) configPrintGcodes->end_gcode);
+-          Delay_ms(1000);
+-          Delay_ms(1000);
+-        #endif
+-      }
++      setText(configPrintGcodes->end_gcode, text, MIN_GCODE_LENGTH, MAX_GCODE_LENGTH);
+       break;
+-    }
+ 
+     case C_INDEX_CANCEL_GCODE:
+-    {
+-      char * pchr = strchr(cur_line, ':') + 1;
+-      int len = strlen(pchr);
+-
+-      if (inLimit(len, MIN_GCODE_LENGTH, MAX_GCODE_LENGTH))
+-      {
+-        strcpy(configPrintGcodes->cancel_gcode, pchr);
+-        #ifdef CONFIG_DEBUG
+-          GUI_DispStringInRect(recterrortxt.x0, recterrortxt.y0 + (BYTE_HEIGHT * 2), recterrortxt.x1, recterrortxt.y1,
+-                               (uint8_t *) configPrintGcodes->cancel_gcode);
+-          Delay_ms(1000);
+-          Delay_ms(1000);
+-        #endif
+-      }
++      setText(configPrintGcodes->cancel_gcode, text, MIN_GCODE_LENGTH, MAX_GCODE_LENGTH);
+       break;
+-    }
+ 
+     default:
+       break;
+@@ -1090,44 +679,6 @@ static void parseConfigLine(void)
+   showError(CSTAT_UNKNOWN_KEYWORD);
+ }
+ 
+-// parse keywords from line read from language file
+-static void parseLangLine(void)
+-{
+-  for (int i = 0; i < LABEL_NUM; i++)
+-  {
+-    if (key_seen(lang_key_list[i]))
+-    {
+-      PRINTDEBUG("\n");
+-      PRINTDEBUG((char *) lang_key_list[i]);
+-
+-      uint32_t key_addr = LANGUAGE_ADDR + (MAX_LANG_LABEL_LENGTH * i);
+-      uint8_t * pchr = (uint8_t *) strchr(cur_line, ':') + 1;
+-      int bytelen = strlen((char *) pchr);
+-
+-      if (inLimit(bytelen, 1, MAX_LANG_LABEL_LENGTH))
+-      {
+-        char check[MAX_LANG_LABEL_LENGTH];
+-
+-        W25Qxx_WritePage(pchr, key_addr, MAX_LANG_LABEL_LENGTH);
+-        W25Qxx_ReadBuffer((uint8_t *) &check, key_addr, MAX_LANG_LABEL_LENGTH);
+-
+-        if (strcmp(strchr(cur_line, ':') + 1, check) != 0)
+-          showError(CSTAT_SPI_WRITE_FAIL);
+-      }
+-      else
+-      {
+-        showError(CSTAT_INVALID_VALUE);
+-      }
+-
+-      foundkeys++;
+-
+-      return;
+-    }
+-  }
+-
+-  showError(CSTAT_UNKNOWN_KEYWORD);
+-}
+-
+ static bool readConfigFile(const char * path, void (* lineParser)(), uint16_t maxLineLen)
+ {
+   bool comment_mode = false;
+@@ -1186,7 +737,6 @@ static bool readConfigFile(const char * path, void (* lineParser)(), uint16_t ma
+         {
+           cur_line[count] = '\0';  // terminate string
+           lineParser();
+-          drawProgress();
+ 
+           PRINTDEBUG("\n");
+           PRINTDEBUG(cur_line);
+@@ -1224,7 +774,6 @@ static bool readConfigFile(const char * path, void (* lineParser)(), uint16_t ma
+               PRINTDEBUG("line read\n");
+ 
+               lineParser();  // start parsing at the end of the file
+-              drawProgress();
+             }
+           }
+         }
+@@ -1365,8 +914,6 @@ bool getConfigFromFile(char * configPath)
+ 
+   cur_line = cur_line_buffer;
+ 
+-  drawProgressPage("Updating Configuration...");
+-
+   if (readConfigFile(configPath, parseConfigLine, LINE_MAX_CHAR))
+   {
+     // store custom codes count
+@@ -1395,61 +942,3 @@ bool getConfigFromFile(char * configPath)
+     return false;
+   }
+ }
+-
+-bool getLangFromFile(char * rootDir)
+-{
+-  bool success = false;
+-  foundkeys = 0;
+-  DIR d;
+-  FILINFO f;
+-  FRESULT r = f_findfirst(&d, &f, rootDir, "language_*.ini");
+-
+-  f_closedir(&d);
+-
+-  if (r != FR_OK)
+-    return false;
+-
+-  char langpath[256];
+-
+-  sprintf(langpath, "%s/%s", rootDir, f.fname);
+-
+-  if (!f_file_exists(langpath))
+-    return false;
+-
+-  char cur_line_buffer[MAX_LANG_LABEL_LENGTH + 100];
+-
+-  cur_line = cur_line_buffer;
+-
+-  drawProgressPage((char *) f.fname);
+-
+-  // erase part of flash to be rewritten
+-  for (int i = 0; i < (LANGUAGE_SIZE / W25QXX_SECTOR_SIZE); i++)
+-  {
+-    W25Qxx_EraseSector(LANGUAGE_ADDR + (i * W25QXX_SECTOR_SIZE));
+-  }
+-
+-  success = readConfigFile(langpath, parseLangLine, MAX_LANG_LABEL_LENGTH + 100);
+-
+-  if (foundkeys != LABEL_NUM)
+-  {
+-    showError(CSTAT_FILE_INVALID);
+-
+-    success = false;
+-  }
+-  else  // rename file if update was successful
+-  {
+-    if (!f_file_exists(FILE_ADMIN_MODE) && f_file_exists(langpath))  // language exists
+-    {
+-      char newlangpath[256];
+-
+-      sprintf(newlangpath, "%s/%s.CUR", rootDir, f.fname);
+-
+-      if (f_file_exists(newlangpath))  // old language also exists
+-        f_unlink(newlangpath);
+-
+-      f_rename(langpath, newlangpath);
+-    }
+-  }
+-
+-  return success;
+-}
+diff --git a/TFT/src/User/API/config.h b/TFT/src/User/API/config.h
+index 31984c3..a083b2d 100644
+--- a/TFT/src/User/API/config.h
++++ b/TFT/src/User/API/config.h
+@@ -67,7 +67,6 @@ extern "C" {
+ 
+ void resetConfig(void);
+ bool getConfigFromFile(char * configPath);
+-bool getLangFromFile(char * rootDir);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/TFT/src/User/API/config.inc b/TFT/src/User/API/config.inc
+index 1c766d1..f7e05a6 100644
+--- a/TFT/src/User/API/config.inc
++++ b/TFT/src/User/API/config.inc
+@@ -10,61 +10,28 @@
+ 
+ //-----------------------------General Settings
+ X_CONFIG (SERIAL_PORT)
+-X_CONFIG (COMMAND_CHECKSUM)
+ X_CONFIG (ADVANCED_OK)
+ X_CONFIG (TX_SLOTS)
+ X_CONFIG (TX_DELAY)
+ X_CONFIG (TX_PREFETCH)
+-X_CONFIG (EMULATED_M600)
+-X_CONFIG (EMULATED_M109_M190)
+-X_CONFIG (EVENT_LED)
+ X_CONFIG (FILE_COMMENT_PARSING)
+ //-----------------------------UI Settings
+ X_CONFIG (ROTATED_UI)
+-X_CONFIG (LANGUAGE)
+-X_CONFIG (STATUS_SCREEN)
+-X_CONFIG (TITLE_BG_COLOR)
+-X_CONFIG (MENU_BG_COLOR)
+-X_CONFIG (MENU_FONT_COLOR)
+-X_CONFIG (REMINDER_FONT_COLOR)
+-X_CONFIG (STATUS_FONT_COLOR)
+-X_CONFIG (STATUS_XYZ_BG_COLOR)
+-X_CONFIG (LIST_BORDER_COLOR)
+-X_CONFIG (LIST_BUTTON_BG_COLOR)
+-X_CONFIG (MESH_MIN_COLOR)
+-X_CONFIG (MESH_MAX_COLOR)
+-X_CONFIG (TERMINAL_COLOR_SCHEME)
+ 
+ X_CONFIG (ACK_NOTIFICATION)
+ X_CONFIG (FILES_SORT_BY)
+-X_CONFIG (FILES_LIST_MODE)
+ X_CONFIG (FILENAME_EXTENSION)
+-X_CONFIG (FAN_SPEED_PERCENTAGE)
+-X_CONFIG (PERSISTENT_INFO)
+ X_CONFIG (TERMINAL_ACK)
+ X_CONFIG (NOTIFICATION_M117)
+ X_CONFIG (PROG_SOURCE)
+-X_CONFIG (PROG_DISP_TYPE)
+-X_CONFIG (LAYER_DISP_TYPE)
+ //-----------------------------Marlin Mode Settings (only for TFT24 V1.1 & TFT28/TFT35/TFT43/TFT50/TFT70 V3.0)
+-X_CONFIG (MODE)
+-X_CONFIG (SERIAL_ALWAYS_ON)
+-X_CONFIG (MARLIN_BG_COLOR)
+-X_CONFIG (MARLIN_FONT_COLOR)
+-X_CONFIG (MARLIN_FULLSCREEN)
+-X_CONFIG (MARLIN_SHOW_TITLE)
+-X_CONFIG (MARLIN_TITLE)
+-X_CONFIG (MARLIN_TYPE)
+ //-----------------------------Printer / Machine Settings
+ X_CONFIG (HOTEND_COUNT)
+ X_CONFIG (HEATED_BED)
+-X_CONFIG (HEATED_CHAMBER)
+ X_CONFIG (EXT_COUNT)
+ X_CONFIG (FAN_COUNT)
+-X_CONFIG (CONTROLLER_FAN)
+ X_CONFIG (MAX_TEMP)
+ X_CONFIG (MIN_TEMP)
+-X_CONFIG (FAN_MAX)
+ X_CONFIG (SIZE_MIN)
+ X_CONFIG (SIZE_MAX)
+ X_CONFIG (XY_SPEED)
+@@ -72,22 +39,11 @@ X_CONFIG (Z_SPEED)
+ X_CONFIG (EXT_SPEED)
+ X_CONFIG (AUTO_LOAD_LEVELING)
+ X_CONFIG (ONBOARD_SD)
+-X_CONFIG (M27_REFRESH_TIME)
+-X_CONFIG (M27_ALWAYS_ACTIVE)
+-X_CONFIG (LONG_FILENAME)
+ X_CONFIG (PAUSE_RETRACT)
+ X_CONFIG (PAUSE_POS)
+ X_CONFIG (PAUSE_Z_RAISE)
+ X_CONFIG (PAUSE_FEEDRATE)
+-X_CONFIG (LEVEL_EDGE_DISTANCE)
+-X_CONFIG (LEVEL_Z_POS)
+-X_CONFIG (LEVEL_Z_RAISE)
+-X_CONFIG (LEVEL_FEEDRATE)
+ X_CONFIG (INVERTED_AXIS)
+-X_CONFIG (PROBING_Z_OFFSET)
+-X_CONFIG (PROBING_Z_RAISE)
+-X_CONFIG (Z_STEPPERS_ALIGNMENT)
+-X_CONFIG (TOUCHMI_SENSOR)
+ X_CONFIG (PREHEAT_NAME_1)
+ X_CONFIG (PREHEAT_NAME_2)
+ X_CONFIG (PREHEAT_NAME_3)
+@@ -101,20 +57,8 @@ X_CONFIG (PREHEAT_TEMP_4)
+ X_CONFIG (PREHEAT_TEMP_5)
+ X_CONFIG (PREHEAT_TEMP_6)
+ //-----------------------------Power Supply Settings (only if connected to TFT controller)
+-X_CONFIG (PS_ACTIVE_HIGH)
+-X_CONFIG (PS_AUTO_SHUTDOWN)
+-X_CONFIG (PS_AUTO_SHUTDOWN_TEMP)
+ //-----------------------------Filament Runout Settings (only if connected to TFT controller)
+-X_CONFIG (FIL_RUNOUT)
+-X_CONFIG (FIL_RUNOUT_INVERTED)
+-X_CONFIG (FIL_RUNOUT_NC)
+-X_CONFIG (FIL_RUNOUT_NOISE)
+-X_CONFIG (FIL_RUNOUT_DISTANCE)
+ //-----------------------------Power Loss Recovery & BTT UPS Settings
+-X_CONFIG (PL_RECOVERY)
+-X_CONFIG (PL_RECOVERY_HOME)
+-X_CONFIG (PL_RECOVERY_Z_RAISE)
+-X_CONFIG (BTT_MINI_UPS)
+ //-----------------------------Other Device-Specific Settings
+ X_CONFIG (TOUCH_SOUND)
+ X_CONFIG (TOAST_SOUND)
+@@ -124,11 +68,8 @@ X_CONFIG (LCD_BRIGHTNESS)
+ X_CONFIG (LCD_IDLE_BRIGHTNESS)
+ X_CONFIG (LCD_IDLE_TIME)
+ X_CONFIG (LCD_LOCK_ON_IDLE)
+-X_CONFIG (LED_COLOR)
+-X_CONFIG (LED_ALWAYS_ON)
+ X_CONFIG (KNOB_LED_COLOR)
+ X_CONFIG (KNOB_LED_IDLE)
+-X_CONFIG (NEOPIXEL_PIXELS)
+ //-----------------------------Custom G-code Commands
+ X_CONFIG (CUSTOM_LABEL_1)
+ X_CONFIG (CUSTOM_LABEL_2)
+diff --git a/TFT/src/User/API/coordinate.c b/TFT/src/User/API/coordinate.c
+index fa2fc99..35dbb5e 100644
+--- a/TFT/src/User/API/coordinate.c
++++ b/TFT/src/User/API/coordinate.c
+@@ -1,5 +1,6 @@
+ #include "coordinate.h"
+ #include "includes.h"
++#include "ui_glue.h"
+ 
+ const char axisID[TOTAL_AXIS] = {'X', 'Y', 'Z', 'E'};
+ E_AXIS_BACKUP eAxisBackup     = {0, 0, false, false};
+@@ -90,7 +91,7 @@ float coordinateGetExtruderActual(void)
+ 
+ void coordinateSetExtruderActualSteps(float steps)
+ {
+-  currentPosition.axis[E_AXIS] = extruderPostion = steps / getParameter(P_STEPS_PER_MM, E_AXIS);
++  currentPosition.axis[E_AXIS] = extruderPostion = steps / uiFilamentSteps();
+ }
+ 
+ float coordinateGetAxisActual(AXIS axis)
+@@ -110,7 +111,7 @@ void coordinateGetAllActual(COORDINATE * tmp)
+ 
+ float coordinateGetAxis(AXIS axis)
+ {
+-  if (infoFile.source >= FS_ONBOARD_MEDIA)
++  if (infoFile.source >= FS_REMOTE_HOST)
+     return coordinateGetAxisActual(axis);
+ 
+   return coordinateGetAxisTarget(axis);
+diff --git a/TFT/src/User/Configuration.h b/TFT/src/User/Configuration.h
+index e393a46..416fa54 100644
+--- a/TFT/src/User/Configuration.h
++++ b/TFT/src/User/Configuration.h
+@@ -38,7 +38,7 @@
+  */
+ #define SP_1 6  // Default: 6
+ #define SP_2 0  // Default: 0
+-#define SP_3 0  // Default: 0
++#define SP_3 6  // Default: 0
+ #define SP_4 0  // Default: 0
+ 
+ /**
+@@ -173,7 +173,7 @@
+  *
+  *   Options: [disable: 0, enable: 1]
+  */
+-#define EMULATED_M600 1  // Default: 1
++#define EMULATED_M600 0  // Default: 1
+ 
+ /**
+  * Emulated M109 And M190
+@@ -186,7 +186,7 @@
+  *
+  *   Options: [disable: 0, enable: 1]
+  */
+-#define EMULATED_M109_M190 1  // Default: 1
++#define EMULATED_M109_M190 0  // Default: 1
+ 
+ /**
+  * Event LED
+@@ -295,7 +295,7 @@
+  *     POPUP: Display a popup window for user confirmation.
+  *     TOAST: A non-blocking toast notification is displayed for few seconds. No user interaction is needed.
+  */
+-#define ACK_NOTIFICATION 1  // Default: 1
++#define ACK_NOTIFICATION 2  // Default: 1
+ 
+ /**
+  * Files Sorting
+@@ -432,7 +432,7 @@
+  *
+  *   Options: [Marlin Mode: 0, Touch Mode: 1, Blocked Marlin Mode: 2, Blocked Touch Mode: 3]
+  */
+-#define DEFAULT_MODE 1  // Default: 1
++#define DEFAULT_MODE 3  // Default: 1
+ 
+ /**
+  * Serial Always ON
+@@ -552,7 +552,7 @@
+  *                bed:     [min: 20, max: 400]
+  *                chamber: [min: 20, max: 200]
+  */
+-#define MAX_TEMP {275, 275, 275, 275, 275, 275, 150, 60}  // Default: {275, 275, 275, 275, 275, 275, 150, 60}
++#define MAX_TEMP {240, 240, 240, 240, 240, 240, 115, 60}  // Default: {275, 275, 275, 275, 275, 275, 150, 60}
+ 
+ /**
+  * Cold Extrusion Minimum Temperature
+@@ -583,12 +583,12 @@
+  *   Unit: [distance in mm]
+  *   Value range: [min: -2000, max: 2000]
+  */
+-#define X_MIN_POS   0  // Default: 0
++#define X_MIN_POS   16  // Default: 0
+ #define Y_MIN_POS   0  // Default: 0
+ #define Z_MIN_POS   0  // Default: 0
+-#define X_MAX_POS 235  // Default: 235
+-#define Y_MAX_POS 235  // Default: 235
+-#define Z_MAX_POS 250  // Default: 250
++#define X_MAX_POS 240  // Default: 235
++#define Y_MAX_POS 230  // Default: 235
++#define Z_MAX_POS 300  // Default: 250
+ 
+ /**
+  * X & Y Move Speeds/Feedrates
+@@ -608,9 +608,9 @@
+  *   Unit: [feedrate in mm/min]
+  *   Value range: [min: 10, max: 12000]
+  */
+-#define SPEED_Z_SLOW   500   // Default: 500
+-#define SPEED_Z_NORMAL 1000  // Default: 1000
+-#define SPEED_Z_FAST   2000  // Default: 2000
++#define SPEED_Z_SLOW   240  // Default: 500
++#define SPEED_Z_NORMAL 300  // Default: 1000
++#define SPEED_Z_FAST   300  // Default: 2000
+ 
+ /**
+  * Extruder Speeds/Feedrates
+@@ -620,8 +620,8 @@
+  *   Value range: [min: 10, max: 12000]
+  */
+ #define EXTRUDE_SLOW_SPEED     60  // Default: 60
+-#define EXTRUDE_NORMAL_SPEED  600  // Default: 600
+-#define EXTRUDE_FAST_SPEED   1200  // Default: 1200
++#define EXTRUDE_NORMAL_SPEED  120  // Default: 600
++#define EXTRUDE_FAST_SPEED   300  // Default: 1200
+ 
+ /**
+  * Auto Load Bed Leveling Data
+@@ -652,7 +652,7 @@
+  *
+  *   Options: [disable: 0, enable: 1, auto-detect: 2]
+  */
+-#define ONBOARD_SD 2  // Default: 2
++#define ONBOARD_SD 0  // Default: 2
+ 
+ /**
+  * M27 Printing Status Refresh Time
+@@ -710,14 +710,14 @@
+  *   Unit: [feedrate in mm/min]
+  *   Value range: [min: 10, max: 12000]
+  */
+-#define NOZZLE_PAUSE_RETRACT_LENGTH               15.0f  // (mm) (Default: 15.0f)
+-#define NOZZLE_RESUME_PURGE_LENGTH                16.0f  // (mm) (Default: 16.0f)
+-#define NOZZLE_PAUSE_X_POSITION     (X_MIN_POS + 10.0f)  // (mm) (Default: 10.0f)
+-#define NOZZLE_PAUSE_Y_POSITION     (Y_MIN_POS + 10.0f)  // (mm) (Default: 10.0f)
++#define NOZZLE_PAUSE_RETRACT_LENGTH               2.0f  // (mm) (Default: 15.0f)
++#define NOZZLE_RESUME_PURGE_LENGTH                6.0f  // (mm) (Default: 16.0f)
++#define NOZZLE_PAUSE_X_POSITION     26.0f  // (mm) (Default: 10.0f)
++#define NOZZLE_PAUSE_Y_POSITION     220.0f  // (mm) (Default: 10.0f)
+ #define NOZZLE_PAUSE_Z_RAISE                      10.0f  // (mm) (Default: 10.0f)
+ #define NOZZLE_PAUSE_XY_FEEDRATE                   6000  // (mm/min) X and Y axes feedrate (Default: 6000)
+-#define NOZZLE_PAUSE_Z_FEEDRATE                    6000  // (mm/min) Z axis feedrate (Default: 6000)
+-#define NOZZLE_PAUSE_E_FEEDRATE                     600  // (mm/min) retract & purge feedrate (Default: 600)
++#define NOZZLE_PAUSE_Z_FEEDRATE                    300  // (mm/min) Z axis feedrate (Default: 6000)
++#define NOZZLE_PAUSE_E_FEEDRATE                     300  // (mm/min) retract & purge feedrate (Default: 600)
+ 
+ /**
+  * Leveling Settings
+@@ -753,7 +753,7 @@
+ #define LEVELING_Z_POS          0.2f  // (mm) Z-axis position when nozzle stays for leveling (Default: 0.2f)
+ #define LEVELING_Z_RAISE       10.0f  // (mm) Z-axis position when nozzle move to next point (Default: 10.0f)
+ #define LEVELING_XY_FEEDRATE    6000  // (mm/min) X and Y axes move feedrate (Default: 6000)
+-#define LEVELING_Z_FEEDRATE     6000  // (mm/min) Z axis move feedrate (Default: 6000)
++#define LEVELING_Z_FEEDRATE     300  // (mm/min) Z axis move feedrate (Default: 6000)
+ 
+ /**
+  * Inverted Axes (Manual Leveling, Leveling Corner, Move, Probe Offset)
+@@ -834,9 +834,9 @@
+  *                hotend temp: [min: 20, max: 1000]
+  *                bed temp:    [min: 20, max: 400]
+  */
+-#define PREHEAT_LABELS {"PLA", "PETG", "ABS", "WOOD", "TPU", "NYLON"}  // Default: {"PLA", "PETG", "ABS", "WOOD", "TPU", "NYLON"}
+-#define PREHEAT_HOTEND {200,   240,    230,   170,    220,   250}      // Default: {200,   240,    230,   170,    220,   250}
+-#define PREHEAT_BED    { 60,    70,     90,    50,     50,    90}      // Default: { 60,    70,     90,    50,     50,    90}
++#define PREHEAT_LABELS {"PLA", "PETG", "TPU", "---", "---", "---"}  // Default: {"PLA", "PETG", "ABS", "WOOD", "TPU", "NYLON"}
++#define PREHEAT_HOTEND {205, 235, 225, 20, 20, 20}  // Default: {200,   240,    230,   170,    220,   250}
++#define PREHEAT_BED    {60, 75, 45, 20, 20, 20}  // Default: { 60,    70,     90,    50,     50,    90}
+ 
+ //================================================================================
+ //============================ Power Supply Settings =============================
+@@ -954,7 +954,7 @@
+  *
+  *   Options: [disable: 0, enable: 1]
+  */
+-#define PL_RECOVERY 1  // Default: 1
++#define PL_RECOVERY 0  // Default: 1
+ 
+ /**
+  * Power Loss Recovery Homing
+@@ -1008,7 +1008,7 @@
+  * Brightness levels for LCD.
+  *   Options: [OFF: 0, 5%: 1, 10%: 2, 20%: 3, 30%: 4, 40%: 5, 50%: 6, 60%: 7, 70%: 8, 80%: 9, 90%: 10, 100%: 11]
+  */
+-#define LCD_BRIGHTNESS      11  // LCD brightness level (Default: 11)
++#define LCD_BRIGHTNESS      8  // LCD brightness level (Default: 11)
+ #define LCD_IDLE_BRIGHTNESS  5  // LCD brightness level when device is idle (Default: 5)
+ 
+ /**
+@@ -1017,7 +1017,7 @@
+  * period of the LCD idle time.
+  *   Options: [OFF: 0, 5sec: 1, 10sec: 2, 30sec: 3, 1min: 4, 2min: 5, 5min: 6, 10min: 7]
+  */
+-#define LCD_IDLE_TIME 0  // Default: 0
++#define LCD_IDLE_TIME 5  // Default: 0
+ 
+ // Custom value in seconds. This will be used if LCD_IDLE_TIME is set to 7 (CUSTOM Seconds)
+ #define IDLE_TIME_CUSTOM (10 * 60)  // Default: 10 * 60
+@@ -1060,14 +1060,14 @@
+  * The printer's LED color is configured in "LED_COLOR".
+  *   Options: [disable: 0, enable: 1]
+  */
+-#define LED_ALWAYS_ON 1  // Default: 1
++#define LED_ALWAYS_ON 0  // Default: 1
+ 
+ /**
+  * Knob LED Color (only for TFT28/TFT35_E3/TFT43/TFT50/TFT70 V3.0)
+  * Knob LED color at startup.
+  *   Options: [OFF: 0, WHITE: 1, RED: 2, ORANGE: 3, YELLOW: 4, GREEN: 5, BLUE: 6, INDIGO: 7, VIOLET: 8]
+  */
+-#define KNOB_LED_COLOR 1  // Default: 1
++#define KNOB_LED_COLOR 0  // Default: 1
+ 
+ // Keep the LED state in Marlin Mode
+ #define KEEP_KNOB_LED_COLOR_MARLIN_MODE  // Default: uncommented (enabled)
+@@ -1106,20 +1106,20 @@
+  *   Value range: label: [min: 3, max: 75 characters]
+  *                G-code: [min: 3, max: 75 characters]
+  */
+-#define CUSTOM_LABEL_0 "Disable Steppers"
++#define CUSTOM_LABEL_0 "Motors off"
+ #define CUSTOM_GCODE_0 "M84\n"
+-#define CUSTOM_LABEL_1 "Init SD Card"
+-#define CUSTOM_GCODE_1 "M21\n"
+-#define CUSTOM_LABEL_2 "Release SD Card"
+-#define CUSTOM_GCODE_2 "M22\n"
+-#define CUSTOM_LABEL_3 "Enable Leveling State"
+-#define CUSTOM_GCODE_3 "M420 S1\n"
+-#define CUSTOM_LABEL_4 "Save to EEPROM"
+-#define CUSTOM_GCODE_4 "M500\n"
+-#define CUSTOM_LABEL_5 "Restore from EEPROM"
+-#define CUSTOM_GCODE_5 "M501\n"
+-#define CUSTOM_LABEL_6 "EEPROM Defaults"
+-#define CUSTOM_GCODE_6 "M502\n"
++#define CUSTOM_LABEL_1 "Use bed map"
++#define CUSTOM_GCODE_1 "M420 S1\n"
++#define CUSTOM_LABEL_2 "Save settings"
++#define CUSTOM_GCODE_2 "M500\n"
++#define CUSTOM_LABEL_3 "Load settings"
++#define CUSTOM_GCODE_3 "M501\n"
++//#define CUSTOM_LABEL_4 "Save to EEPROM"
++//#define CUSTOM_GCODE_4 "M500\n"
++//#define CUSTOM_LABEL_5 "Restore from EEPROM"
++//#define CUSTOM_GCODE_5 "M501\n"
++//#define CUSTOM_LABEL_6 "EEPROM Defaults"
++//#define CUSTOM_GCODE_6 "M502\n"
+ //#define CUSTOM_LABEL_7 "Custom7"
+ //#define CUSTOM_GCODE_7 "M105\n"
+ //#define CUSTOM_LABEL_8 "Custom8"
+@@ -1153,9 +1153,9 @@
+  * Start, End and Cancel G-code Status
+  *   Options: [disable: 0, enable: 1]
+  */
+-#define START_GCODE_ENABLED  0  // Default: 0
++#define START_GCODE_ENABLED  1  // Default: 0
+ #define END_GCODE_ENABLED    0  // Default: 0
+-#define CANCEL_GCODE_ENABLED 0  // Default: 0
++#define CANCEL_GCODE_ENABLED 1  // Default: 0
+ 
+ /**
+  * Start, End and Cancel G-code
+@@ -1164,9 +1164,9 @@
+  * CANCEL_GCODE will run when a print is cancelled if "CANCEL_GCODE_ENABLED" is enabled.
+  *   Value range: [min: 3, max: 75 characters]
+  */
+-#define START_GCODE  "G28 XY R20\n"
+-#define END_GCODE    "M104 S0\nM140 S0\nM107\nM18\n"
+-#define CANCEL_GCODE "M104 S0\nM140 S0\nG28 XY R10\nM107\nM18\n"
++#define START_GCODE  "G28 X Y\n"
++#define END_GCODE    "M104 S0\nM140 S0\nM107\nG27 P2\nM84 X Y E\n"
++#define CANCEL_GCODE "M104 S0\nM140 S0\nM107\nG27 P2\nM84 X Y E\n"
+ 
+ //====================================================================================================
+ //============================ Settings Configurable At Compile Time Only ============================
+@@ -1209,7 +1209,7 @@
+  * Monitoring Debug
+  * Uncomment/Enable to monitor/show system resources usage in Monitoring menu.
+  */
+-#define DEBUG_MONITORING  // Default: uncommented (enabled)
++//#define DEBUG_MONITORING  // Default: uncommented (enabled)
+ 
+ /**
+  * Generic Debug
+diff --git a/TFT/src/User/Fatfs/diskio.c b/TFT/src/User/Fatfs/diskio.c
+index adac3f7..c10755e 100644
+--- a/TFT/src/User/Fatfs/diskio.c
++++ b/TFT/src/User/Fatfs/diskio.c
+@@ -13,6 +13,9 @@
+ #include "usb_conf.h"
+ #include "usbh_msc_core.h"
+ #include "usbh_usr.h"
++#include "usbh_msc_scsi.h"
++#include "usbh_msc_bot.h"
++#include "os_timer.h"
+ 
+ #ifdef SD_SPI_SUPPORT
+   #include "sd.h"
+@@ -22,7 +25,9 @@
+ 
+ #include <stdbool.h>
+ 
+-#define MAX_RETRY_ATTEMPTS_COUNT 100  // Used by handleDiskError function
++#define MAX_RETRY_ATTEMPTS_COUNT 100   // Used by handleDiskError function
++#define MAX_RETRY_MS             8000  // nothing else of the screen runs meanwhile, not even Stop
++#define STICK_MS                 3000  // one transfer of the USB stick
+ 
+ // Definitions of physical drive number for each drive
+ #define DEV_MMC 0  // MMC/SD card to physical drive 0
+@@ -80,6 +85,46 @@ DSTATUS disk_initialize(
+   return diskStatus[pdrv];
+ }
+ 
++// Instead of USBH_UDISK_Read() and USBH_UDISK_Write(), which wait for ever for a stick that is in but does not answer.
++// After a fault it is treated as if it had been pulled out and put in again, and the next try begins from the start
++static uint8_t stickTransfer(uint8_t (* command)(USB_OTG_CORE_HANDLE *, uint8_t *, uint32_t, uint32_t),
++                             uint8_t * buff, uint32_t sector, uint32_t count)
++{
++  uint32_t start = OS_GetTimeMs(), limit = MAX_RETRY_MS;  // a slow stick needs seconds until it is found
++
++  if (!HCD_IsDeviceConnected(&USB_OTG_Core))
++    return 1;
++
++  while (OS_GetTimeMs() - start < limit)
++  {
++    if (limit != STICK_MS)
++    {
++      if (USBH_MSC_BOTXferParam.MSCState != USBH_MSC_DEFAULT_APPLI_STATE)
++      { // finish what is still open, or find the stick again
++        USBH_Process(&USB_OTG_Core, &USB_Host);
++        continue;
++      }
++
++      start = OS_GetTimeMs();
++      limit = STICK_MS;
++    }
++
++    uint8_t status = command(&USB_OTG_Core, buff, sector, 512 * count);
++
++    if (status == USBH_MSC_OK)
++      return 0;
++
++    if (status != USBH_MSC_BUSY || !HCD_IsDeviceConnected(&USB_OTG_Core))
++      break;
++
++    USBH_MSC_HandleBOTXfer(&USB_OTG_Core, &USB_Host);
++  }
++
++  USBH_MSC_BOTXferParam.MSCState = USBH_MSC_BOT_INIT_STATE;  // or the next try would not wait for it
++  USB_Host.gState = HOST_DEV_DISCONNECTED;
++  return 1;
++}
++
+ bool handleDiskError(BYTE pdrv, uint8_t * errorNum)
+ {
+   // PUT HERE ANY SPECIFIC ERROR HANDLING PROCEDURE
+@@ -118,6 +163,7 @@ DRESULT disk_read(
+   if (diskStatus[pdrv] & STA_NOINIT) return RES_NOTRDY;
+ 
+   uint8_t errorNum = 0;
++  uint32_t start = OS_GetTimeMs();
+ 
+   do
+   {
+@@ -129,14 +175,14 @@ DRESULT disk_read(
+         break;
+ 
+       case DEV_USB:
+-        if (USBH_UDISK_Read(buff, sector, count) == 0)  // No read error
++        if (stickTransfer(USBH_MSC_Read10, buff, sector, count) == 0)  // No read error
+           return RES_OK;
+         break;
+ 
+       default:
+         return RES_PARERR;
+     }
+-  } while (handleDiskError(pdrv, &errorNum));  // Read error, retry or exit with error
++  } while (OS_GetTimeMs() - start < MAX_RETRY_MS && handleDiskError(pdrv, &errorNum));  // Read error, retry or exit with error
+ 
+   return RES_ERROR;
+ }
+@@ -159,6 +205,7 @@ DRESULT disk_write(
+   if (diskStatus[pdrv] & STA_PROTECT) return RES_WRPRT;
+ 
+   uint8_t errorNum = 0;
++  uint32_t start = OS_GetTimeMs();
+ 
+   do
+   {
+@@ -170,14 +217,14 @@ DRESULT disk_write(
+         break;
+ 
+       case DEV_USB:
+-        if (USBH_UDISK_Write((uint8_t *)buff, sector, count) == 0)  // No write error
++        if (stickTransfer(USBH_MSC_Write10, (uint8_t *)buff, sector, count) == 0)  // No write error
+           return RES_OK;
+         break;
+ 
+       default:
+         return RES_PARERR;
+     }
+-  } while (handleDiskError(pdrv, &errorNum));  // Write error, retry or exit with error
++  } while (OS_GetTimeMs() - start < MAX_RETRY_MS && handleDiskError(pdrv, &errorNum));  // Write error, retry or exit with error
+ 
+   return RES_ERROR;
+ }
+diff --git a/platformio.ini b/platformio.ini
+index 749f474..de67ad1 100644
+--- a/platformio.ini
++++ b/platformio.ini
+@@ -72,6 +72,8 @@ build_flags        = -fmax-errors=5
+                      -ITFT/src/User/Hal
+                      -ITFT/src/User/Menu
+                      -ITFT/src/User/Variants
++                     -ITFT/src/User/WiFi
++                     -ITFT/src/User/UI
+                      -ITFT/src/User
+                      -ITFT/src/User/API
+                      -ITFT/src/User/API/UI
+@@ -341,7 +343,36 @@ build_flags      = ${stm32f2xx.build_flags} ${base64_png.build_flags}
+ #
+ [env:BIGTREE_TFT35_E3_V3_0]
+ extends          = env:BIGTREE_TFT35_V3_0
++; the old interface and what this printer does not have. The pages are in src/User/UI
++build_src_filter = ${stm32f2xx.default_src_filter} +<src/Libraries/base64> +<src/Libraries/Startup/stm32f2xx>
++                     -<src/Libraries/json>
++                     -<src/User/Menu/>
++                     -<src/User/API/UI/>
++                     -<src/User/API/Language/Language.c>
++                     -<src/User/API/menu.c>
++                     -<src/User/API/Notification.c>
++                     -<src/User/API/Touch_Encoder.c>
++                     -<src/User/API/ModeSwitching.c>
++                     -<src/User/API/boot.c>
++                     -<src/User/API/RRFAckHandler.cpp>
++                     -<src/User/API/Gcode/mygcodefs.c>
++                     -<src/User/API/RRFM20Parser.cpp>
++                     -<src/User/API/RRFStatusControl.c>
++                     -<src/User/API/MachineParameters.c>
++                     -<src/User/API/PowerFailed.c>
++                     -<src/User/API/ProbeHeightControl.c>
++                     -<src/User/API/ProbeOffsetControl.c>
++                     -<src/User/API/HomeOffsetControl.c>
++                     -<src/User/API/LevelingControl.c>
++                     -<src/User/API/AddonHardware.c>
++                     -<src/User/API/LED_Event.c>
++                     -<src/User/Hal/HD44780.c>
++                     -<src/User/Hal/LCD_Encoder.c>
++                     -<src/User/Hal/stm32f2_f4xx/spi_slave.c>
++                     -<src/User/Hal/stm32f2_f4xx/HD44780_DataBus.c>
+ build_flags      = ${stm32f2xx.build_flags} ${base64_png.build_flags}
++  ; these three only make it smaller, about 1.5 KB. Not -flto: it threw the interrupt functions away
++  -fno-move-loop-invariants -fno-schedule-insns2 -fno-inline-small-functions
+   -DSTM32F2XX=
+   -DHSE_VALUE=8000000ul
+   -DVECT_TAB_FLASH=0x08008000

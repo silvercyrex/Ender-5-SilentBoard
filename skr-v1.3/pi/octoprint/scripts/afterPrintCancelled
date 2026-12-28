@@ -1,0 +1,13 @@
+; Ender 5 stop: heaters off first, then pull back, move the bed down and park.
+M104 S0
+M140 S0
+{% if 0 in last_temperature and last_temperature[0].actual and last_temperature[0].actual >= 175 %}
+M83
+G1 E-2 F1800
+{% endif %}
+; Z + 20 mm (never past 300), then X26 Y220. Does nothing if not homed.
+G27 P2
+M107
+; Normal motor time-out again. X, Y and extruder motors off. Z stays on, or the bed could sink.
+M84 S120
+M84 X Y E

@@ -1,1 +1,10 @@
+# Always Linux line ends: the scripts run on the Raspberry Pi
+* text=auto eol=lf
 *.patch -text
+# Never touch these
+*.png binary
+*.bin binary
+*.zip binary
+*.ttf binary
+*.pic binary
+*.qoi binary

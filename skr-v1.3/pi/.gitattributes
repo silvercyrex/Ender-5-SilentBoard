@@ -1,0 +1,2 @@
+# Linux needs these line ends, also after a checkout on Windows.
+* text=auto eol=lf

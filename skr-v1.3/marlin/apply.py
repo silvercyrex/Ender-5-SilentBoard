@@ -49,7 +49,9 @@ def main(tree):
         open(source, 'wb').write(data)
     # The copy must not be inside a git repository: git would skip the files without an error
     env = dict(os.environ, GIT_CEILING_DIRECTORIES=os.path.dirname(os.path.abspath(tree)))
-    subprocess.run(['git', 'apply', '--verbose', patch], cwd=tree, env=env, check=True)
+    done = subprocess.run(['git', 'apply', '--verbose', patch], cwd=tree, env=env, capture_output=True, text=True)
+    if done.returncode or 'Skipped' in done.stderr:
+        sys.exit('marlin.patch does not fit:\n' + done.stderr)
     print('SKR V1.3 settings and patch applied')
 
 if __name__ == '__main__':

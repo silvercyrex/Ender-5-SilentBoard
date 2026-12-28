@@ -1,0 +1,27 @@
+{
+  "plugins": {
+    "btt_touch_support": {
+      "serial_port_nr": 1,
+      "progress_from_time": false
+    },
+    "serial_connector": {
+      "additionalPorts": ["/dev/serial/by-id/*"],
+      "logPositionOnPause": true,
+      "timeout": {
+        "positionLogWait": 900
+      },
+      "abortHeatupOnCancel": true,
+      "enableShutdownActionCommand": false,
+      "enableUploadToSd": false,
+      "log": false
+    }
+  },
+  "serial": {
+    "additionalPorts": ["/dev/serial/by-id/*"],
+    "logPositionOnPause": true,
+    "timeoutPositionLogWait": 900,
+    "abortHeatupOnCancel": true,
+    "enableShutdownActionCommand": false,
+    "log": false
+  }
+}

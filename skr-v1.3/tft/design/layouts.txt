@@ -1,0 +1,745 @@
+= PRINT|49 min
+t 18 39 107 27 Plant pot
+t 238 128 100 88 49
+t 347 128 91 27 min left
+t 238 176 151 24 Ready at 16:22
+t 238 226 99 22 62 % done
+b 16 240 150 64 Pause
+b 176 240 150 64 Adjust
+b 336 240 128 64 Stop
+= PRINT|99 min
+t 18 39 107 27 Plant pot
+t 238 128 95 88 99
+t 342 128 91 27 min left
+t 238 176 145 24 Ready at 17:12
+t 238 226 100 22 40 % done
+b 16 240 150 64 Pause
+b 176 240 150 64 Adjust
+b 336 240 128 64 Stop
+= PRINT|2:35
+t 18 39 107 27 Plant pot
+t 238 122 178 88 2:35
+t 240 149 101 24 hours left
+t 238 176 152 24 Ready at 18:40
+t 238 226 98 22 35 % done
+b 16 240 150 64 Pause
+b 176 240 150 64 Adjust
+b 336 240 128 64 Stop
+= PRINT|12:35
+t 18 39 107 27 Plant pot
+t 238 122 210 88 12:35
+t 240 149 101 24 hours left
+t 238 176 208 22 Ready tomorrow 4:08
+t 238 226 87 22 8 % done
+b 16 240 150 64 Pause
+b 176 240 150 64 Adjust
+b 336 240 128 64 Stop
+= PRINT|25:10
+t 18 39 107 27 Plant pot
+t 238 122 213 88 25:10
+t 240 149 101 24 hours left
+t 238 176 215 22 Ready tomorrow 16:43
+t 238 226 87 22 2 % done
+b 16 240 150 64 Pause
+b 176 240 150 64 Adjust
+b 336 240 128 64 Stop
+= PRINT|100 percent
+t 18 39 107 27 Plant pot
+t 238 128 135 88 100
+t 381 128 77 24 % done
+t 238 176 131 24 Nearly ready
+b 16 240 150 64 Pause
+b 176 240 150 64 Adjust
+b 336 240 128 64 Stop
+= PRINT|time unknown
+t 18 39 107 27 Plant pot
+t 238 128 44 88 7
+t 291 128 87 27 % done
+b 16 240 150 64 Pause
+b 176 240 150 64 Adjust
+b 336 240 128 64 Stop
+= ADJUST|
+b 0 0 72 56 
+t 60 39 77 27 Adjust
+t 16 94 67 24 Speed
+b 200 58 76 54 
+t 296 95 73 28 100 %
+b 388 58 76 54 
+t 16 144 122 24 Nozzle heat
+t 16 167 81 20 now 209°
+b 200 118 76 54 
+t 305 155 53 28 210°
+b 388 118 76 54 
+t 16 214 119 24 Cooling fan
+b 200 178 76 54 
+t 296 215 73 28 100 %
+b 388 178 76 54 
+b 16 240 150 64 More
+b 176 240 150 64 Normal
+b 336 240 128 64 Stop
+= STATUS|
+b 0 0 72 56 
+t 60 39 204 27 What it does now
+t 16 78 64 22 Nozzle
+t 200 78 115 22 209° of 210°
+t 16 103 38 22 Bed
+t 200 103 94 22 60° of 60°
+t 16 128 108 22 Cooling fan
+t 200 128 55 22 100 %
+t 16 153 113 22 Speed, flow
+t 200 153 121 22 100 %, 100 %
+t 16 178 64 22 Height
+t 200 178 92 22 12.40 mm
+t 16 203 54 22 Layer
+t 200 203 85 22 62 of 148
+t 16 228 53 22 Place
+t 200 228 99 22 X 112  Y 115
+b 16 240 310 64 Change
+b 336 240 128 64 Stop
+= PART|names
+b 0 0 72 56 
+t 60 39 192 27 Leave out a part
+b 16 56 448 56 
+t 30 80 202 22 The one it prints now
+t 30 103 94 20 Plant pot 2
+b 16 118 448 56 
+t 30 142 99 22 Plant pot 1
+t 30 165 83 20 Is printed
+b 16 180 448 56 
+t 30 204 104 22 Plant pot 2
+t 30 227 123 20 Is printed now
+b 16 248 72 56 
+t 117 283 48 22 1 of 3
+b 194 248 72 56 
+b 336 248 128 56 Stop
+= PART|no names
+b 0 0 72 56 
+t 60 39 192 27 Leave out a part
+b 16 56 448 56 
+t 30 80 202 22 The one it prints now
+t 30 103 320 20 Stops only this part, the others go on
+b 16 118 448 56 
+t 30 142 122 22 Print it again
+t 30 165 256 20 The part that was left out last
+b 16 180 448 56 
+t 30 204 103 22 By number
+t 30 227 384 20 For the helper. The numbers stand in the file
+t 16 268 300 22 Look which part it works on, then press the first one.
+b 336 240 128 64 Stop
+= STOPASK|
+t 200 86 264 34 Stop this print?
+t 200 126 264 24 It stays unfinished. You cannot go on with it later.
+b 16 240 180 64 Stop it
+b 212 240 252 64 Keep printing
+= STOPPED|first 3 s
+t 18 39 108 27 Stopping
+t 238 92 226 24 It stops and moves the head away. This can take 10 seconds.
+= STOPPED|after 3 s
+t 18 39 108 27 Stopping
+t 238 92 226 24 Still moving? Switch the printer off at its switch, or press this:
+b 16 240 448 64 Emergency stop
+= DONE|warm
+t 18 39 217 27 Your print is ready
+t 238 74 156 22 Let the bed cool
+t 238 136 93 62 52°
+t 340 136 110 22 wait for 35°
+t 238 164 226 20 Do not touch the nozzle. It has 168°
+t 238 220 160 22 It took 2 h 14 min
+b 16 240 448 64 I took it off
+= DONE|cool
+t 18 39 217 27 Your print is ready
+t 238 112 226 28 Take it off now
+t 238 164 226 20 Cool, safe to touch
+t 238 220 167 22 It took 12 h 14 min
+b 16 240 448 64 I took it off
+= STOPPED|cooling
+t 18 39 162 27 Print stopped
+t 238 74 156 22 Let the bed cool
+t 238 136 93 62 52°
+t 340 136 110 22 wait for 35°
+t 238 164 226 20 Do not touch the nozzle. It has 168°
+b 16 240 448 64 The bed is empty now
+= PAUSED|
+t 18 39 88 27 Paused
+t 238 80 226 24 The nozzle waits at the back.
+t 238 138 226 22 The bed stays warm. Going on takes 3 min.
+t 238 226 184 22 Nozzle 98°, bed 60°
+b 16 240 150 64 Go on
+b 176 240 150 64 Filament
+b 336 240 128 64 Stop
+= PAUSED|after 10 min
+t 18 39 88 27 Paused
+t 238 80 226 24 The nozzle waits at the back.
+t 238 138 226 22 The nozzle is off to be safe. Going on takes 3 min.
+t 238 226 184 22 Nozzle 98°, bed 60°
+b 16 240 150 64 Go on
+b 176 240 150 64 Filament
+b 336 240 128 64 Stop
+= PAUSED|going on
+t 18 39 103 27 Going on
+t 238 80 226 24 The nozzle waits at the back.
+t 238 138 226 22 It gets warm again. Then it goes on by itself.
+t 238 226 184 22 Nozzle 98°, bed 60°
+b 336 240 128 64 Stop
+= WARM|
+t 18 39 244 27 Starts in about 3 min
+t 238 82 64 22 Nozzle
+t 354 82 110 22 146° of 210°
+t 238 132 38 22 Bed
+t 370 132 94 22 48° of 60°
+t 238 188 204 20 Step 1 of 2: warming up
+t 238 214 171 20 Then: the first layer
+t 16 264 180 20 Hot, do not touch. No movement now is normal.
+b 206 240 120 64 Adjust
+b 336 240 128 64 Stop
+= WARM|measuring
+t 18 39 217 27 Measuring the bed
+t 238 82 226 22 A small pin taps the bed in many places. That is normal. Keep your hands out.
+t 238 222 82 22 12 of 100
+t 16 264 300 22 Step 2 of 3. Then it prints.
+b 336 240 128 64 Stop
+= WARM|shaking
+t 18 39 196 27 Short shake test
+t 238 82 226 22 It gets loud for a moment. That is normal. Keep your hands out.
+t 16 264 300 22 Step 2 of 3. Then it prints.
+b 336 240 128 64 Stop
+= FIRST|
+t 18 39 120 27 First layer
+t 52 166 70 22 Too far
+t 215 166 50 22 Good
+t 346 166 94 22 Too close
+b 16 180 150 52 Closer
+t 180 215 121 28 -0.05 mm
+b 314 180 150 52 Away
+t 16 268 170 22 Like the middle? Do nothing.
+b 200 240 128 64 Stop
+b 336 240 128 64 Good
+= READY|
+b 0 0 72 56 
+b 408 4 56 48 
+t 60 39 107 27 Plant pot
+t 238 88 123 28 2 h 10 min
+t 238 116 199 22 Ready at about 16:22
+t 238 146 226 22 Right filament: PLA
+t 238 222 224 28 Is the bed empty?
+b 16 240 180 64 Not yet
+b 212 240 252 64 Yes, print it
+= READY|long, wrong filament
+b 0 0 72 56 
+b 408 4 56 48 
+t 60 39 107 27 Plant pot
+t 238 88 133 28 12 h 10 min
+t 238 116 200 22 Ready at about 10:20
+t 238 146 226 22 Put in PETG first
+t 238 222 224 28 Is the bed empty?
+b 16 240 180 64 Not yet
+b 212 240 252 64 Yes, print it
+= READY|nothing known
+b 0 0 72 56 
+b 408 4 56 48 
+t 60 39 107 27 Plant pot
+t 238 88 226 22 Is the right filament in? PLA is in the printer.
+t 238 222 224 28 Is the bed empty?
+b 16 240 180 64 Not yet
+b 212 240 252 64 Yes, print it
+= HOME|
+t 18 39 166 27 Ready to print
+b 16 56 232 218 
+t 34 104 93 42 Print
+t 182 98 48 20 1 new
+b 258 56 206 104 
+t 344 104 93 24 Filament
+t 344 131 95 22 PETG is in
+b 258 170 206 104 
+t 344 231 53 24 More
+t 18 304 64 22 Nozzle
+t 86 304 33 22 24°
+t 132 304 38 22 Bed
+t 174 304 32 22 23°
+t 281 304 181 22 Cool, safe to touch
+= HOME|wifi lost
+b 350 0 64 54 
+t 18 39 166 27 Ready to print
+b 16 56 232 218 
+t 34 104 93 42 Print
+t 182 98 48 20 1 new
+b 258 56 206 104 
+t 344 104 93 24 Filament
+t 344 131 95 22 PETG is in
+b 258 170 206 104 
+t 344 231 53 24 More
+t 18 304 64 22 Nozzle
+t 86 304 33 22 24°
+t 132 304 38 22 Bed
+t 174 304 32 22 23°
+t 281 304 181 22 Cool, safe to touch
+= MORE|message
+b 0 0 72 56 
+t 60 39 59 27 More
+b 16 56 143 90 Wi-Fi
+b 169 56 142 90 Warm up
+b 321 56 143 90 Brightness
+b 16 156 143 90 For the helper
+b 169 156 295 90 Turn off
+b 16 256 448 50 1 message, read it
+= MESSAGES|
+b 0 0 72 56 
+t 60 39 117 27 Messages
+t 28 78 47 20 14:05
+t 92 78 98 20 The printer
+t 28 100 288 20 The head did not find its start. E4
+t 28 136 47 20 13:40
+t 92 136 47 20 Wi-Fi
+t 28 158 278 20 The Wi-Fi part does not answer.
+b 16 172 384 52 
+t 28 194 47 20 09:12
+t 92 194 98 20 The screen
+t 28 216 318 20 Cooled down to be safe. This one h...
+b 408 56 56 70 
+t 412 146 44 20 1 of 3
+b 408 154 56 70 
+b 16 240 180 64 Delete all
+b 212 240 252 64 OK
+= PROBLEM|E1
+t 90 42 376 34 The nozzle did not get warm
+t 16 124 448 24 The heaters are off now. The nozzle may still be hot, do not touch it.
+t 16 190 415 24 Turn the printer off and call your helper.
+t 16 218 110 24 Tell them: 
+t 126 218 23 24 E1
+b 16 240 180 64 For the helper
+b 212 240 252 64 Turn off
+= PROBLEM|E3
+t 90 42 376 34 The heat sensor does not work
+t 16 124 448 24 The heaters are off now. The nozzle may still be hot, do not touch it.
+t 16 190 415 24 Turn the printer off and call your helper.
+t 16 218 110 24 Tell them: 
+t 126 218 27 24 E3
+b 16 240 180 64 For the helper
+b 212 240 252 64 Turn off
+= PROBLEM|E4
+t 90 42 376 34 The head did not find its start
+t 16 124 448 24 Is something in the way? Turn the printer off, take it away, turn it on again.
+t 16 190 255 24 The heaters are off now.
+t 16 218 67 24 Code: 
+t 83 218 28 24 E4
+b 16 240 180 64 For the helper
+b 212 240 252 64 Turn off
+= PROBLEM|E5
+t 90 42 376 34 The bed could not be measured
+t 16 124 448 24 Look at the small pin beside the nozzle.
+t 16 218 67 24 Code: 
+t 83 218 27 24 E5
+b 16 240 448 64 OK
+= PROBLEM|E8
+t 90 42 376 34 The printer does not answer
+t 16 124 448 24 The nozzle may be hot, do not touch it.
+t 16 190 415 24 Turn the printer off and call your helper.
+t 16 218 110 24 Tell them: 
+t 126 218 27 24 E8
+b 16 240 180 64 For the helper
+b 212 240 252 64 Turn off
+= PROBLEM|E9
+t 90 60 376 34 The stick had a fault
+t 16 124 448 24 The print has ended. Try another stick.
+t 16 218 67 24 Code: 
+t 83 218 27 24 E9
+b 16 240 448 64 OK
+= FILPICK|
+b 0 0 72 56 
+t 60 39 228 27 Which one goes in?
+b 16 56 142 164 
+t 55 158 63 34 PLA
+t 22 194 131 20 the normal one
+b 169 56 142 164 
+t 199 158 83 34 PETG
+t 202 194 75 20 stronger
+b 322 56 142 164 
+t 362 158 63 34 TPU
+t 366 194 53 20 bends
+b 16 236 268 68 
+t 30 262 154 20 In the printer now
+t 30 290 44 24 PLA
+t 207 290 65 20 change
+b 294 236 170 68 Take it out
+= FILMOVE|1 warm
+t 18 39 142 27 Warming up
+t 238 98 226 24 Do not touch the nozzle.
+t 238 224 150 28 142° of 235°
+b 336 240 128 64 Stop
+= FILMOVE|2 out
+t 18 39 240 27 Take the old one out
+t 238 98 226 24 Pull it out of the head now.
+b 16 240 150 64 Stop
+b 176 240 150 64 Stuck
+b 336 240 128 64 It is out
+= FILMOVE|3 in
+t 18 39 217 27 Put the new one in
+t 238 98 226 24 Squeeze the lever. Push it down until it stops.
+b 16 240 150 64 Stop
+b 176 240 150 64 Will not go
+b 336 240 128 64 It is in
+= FILMOVE|4 colour
+t 18 39 215 27 Look at the colour
+t 238 98 226 24 Is only the new colour coming out?
+b 16 240 150 64 Stop
+b 176 240 150 64 A bit more
+b 336 240 128 64 Yes
+= ESTEPS|1
+t 18 39 142 27 Warming up
+t 238 98 226 24 Do not touch the nozzle.
+t 238 224 150 28 142° of 235°
+b 336 240 128 64 Stop
+= ESTEPS|2
+t 18 39 148 27 Make a mark
+t 238 98 226 24 On the filament, 120 mm above the head.
+b 16 240 180 64 Stop
+b 212 240 252 64 Done
+= ESTEPS|3
+t 18 39 191 27 Pushing 100 mm
+t 238 98 226 24 This takes 100 seconds.
+t 238 224 84 28 35 mm
+b 336 240 128 64 Stop
+= ESTEPS|4
+t 18 39 243 27 How far is the mark?
+t 16 98 359 22 Millimetres from the head to the mark
+b 16 112 120 64 
+t 206 156 69 34 20.0
+b 344 112 120 64 
+t 149 212 182 22 93.0 becomes 95.4
+b 16 240 180 64 Stop
+b 212 240 252 64 Use it
+= MAP|flat
+b 0 0 72 56 
+t 60 39 104 27 Bed map
+t 324 87 60 34 Flat
+t 286 120 104 28 0.12 mm
+t 286 144 141 20 from low to high
+t 286 176 178 20 Yellow is high, blue is low. 10 is 0.1 mm.
+b 286 240 178 64 Measure again
+= MAP|not flat
+b 0 0 72 56 
+t 60 39 104 27 Bed map
+t 324 87 116 34 Not flat
+t 286 120 109 28 0.46 mm
+t 286 144 141 20 from low to high
+b 286 168 178 60 Bed screws
+b 286 240 178 64 Measure again
+= MAP|none
+b 0 0 72 56 
+t 60 39 104 27 Bed map
+t 286 100 172 22 Not measured yet
+b 286 240 178 64 Measure
+= SCREWS|
+b 0 0 72 56 
+t 60 39 138 27 Bed screws
+t 16 74 78 20 Back left
+t 16 102 99 28 1/4 turn
+t 16 126 70 22 tighten
+t 375 74 89 20 Back right
+t 428 102 36 28 OK
+t 16 174 82 20 Front left
+t 16 202 36 28 OK
+t 370 174 94 20 Front right
+t 367 202 97 28 1/8 turn
+t 400 226 64 22 loosen
+b 16 240 150 64 With paper
+b 176 240 72 64 
+b 258 240 206 64 Measure again
+= SCREWS|new
+b 0 0 72 56 
+t 60 39 138 27 Bed screws
+t 176 134 125 20 Not measured yet
+t 16 74 78 20 Back left
+t 375 74 89 20 Back right
+t 16 174 82 20 Front left
+t 370 174 94 20 Front right
+b 16 240 150 64 With paper
+b 176 240 72 64 
+b 258 240 206 64 Measure
+= HEIGHT|
+b 0 0 72 56 
+t 60 39 160 27 Nozzle height
+t 154 118 173 42 -2.10 mm
+t 16 158 448 24 How far the nozzle is below the point where the sensor switches.
+b 16 240 180 64 Type it
+b 212 240 252 64 Set it with paper
+= HEIGHT|1
+t 18 39 114 27 Get ready
+t 238 98 226 24 Clean the nozzle. Empty the bed. Take a sheet of normal paper.
+b 16 240 180 64 Stop
+b 212 240 252 64 Go on
+= HEIGHT|2
+t 18 39 182 27 It finds its start
+t 238 98 226 24 Keep your hands out.
+b 336 240 128 64 Stop
+= HEIGHT|3 paper
+t 18 39 270 27 Paper under the nozzle
+t 182 96 282 24 Keep sliding the paper. Press Closer until it rubs.
+t 182 146 110 20 New number
+t 182 172 114 28 -2.15 mm
+t 366 172 98 20 Step in mm
+b 16 180 92 52 1
+b 116 180 92 52 0.1
+b 216 180 92 52 0.05
+b 316 180 148 52 It rubs
+b 16 240 128 64 Stop
+b 154 240 150 64 Away
+b 314 240 150 64 Closer
+= HEIGHT|4
+t 18 39 118 27 Is it right?
+t 238 98 226 24 The paper just rubs? The new number is -2.25 mm.
+b 16 240 180 64 Not yet
+b 212 240 252 64 Yes, save
+= MESHTEST|
+b 0 0 72 56 
+t 60 39 116 27 Test print
+b 16 56 142 52 PLA
+b 169 56 142 52 PETG
+b 322 56 142 52 TPU
+t 16 152 108 24 Thickness
+b 200 118 76 52 
+t 286 154 92 24 0.20 mm
+b 388 118 76 52 
+t 16 210 117 24 Nozzle size
+b 200 176 76 52 
+t 286 212 92 24 0.40 mm
+b 388 176 76 52 
+t 16 278 217 22 Circles all over the bed
+b 258 240 206 64 Start
+= SLOTS|
+b 0 0 72 56 
+t 60 39 151 27 Stored maps
+b 16 56 384 56 
+t 30 80 102 22 Map 1, PLA
+t 30 103 51 20 In use
+b 16 118 384 56 
+t 30 142 119 22 Map 2, PETG
+t 30 165 59 20 Stored
+b 16 180 384 56 
+t 30 204 56 22 Map 3
+t 30 227 57 20 Empty
+b 16 242 384 56 
+t 30 266 57 22 Map 4
+t 30 289 57 20 Empty
+b 408 56 56 98 
+t 414 186 44 20 1 of 2
+b 408 206 56 98 
+= POINTS|
+b 0 0 72 56 
+b 304 4 76 48 Undo
+b 388 4 76 48 Save
+t 60 39 126 27 Each point
+b 16 56 238 238 
+b 270 56 194 64 
+t 282 80 78 20 Back left
+t 282 110 72 28 +0.04
+b 270 128 92 48 
+b 372 128 92 48 
+b 270 182 92 48 
+b 372 182 92 48 
+b 270 240 92 64 Lower
+b 372 240 92 64 Higher
+= S_SPEED|list
+b 0 0 72 56 
+b 304 4 76 48 Undo
+b 388 4 76 48 Save
+t 60 39 75 27 Speed
+b 16 56 384 56 
+t 30 80 173 22 Print acceleration
+t 30 103 349 20 Top acceleration limits it. Files set it too
+t 255 80 131 22 20000 mm/s²
+b 16 118 384 56 
+t 30 142 187 22 Travel acceleration
+t 30 165 349 20 Top acceleration limits it. Files set it too
+t 280 142 106 22 500 mm/s²
+b 16 180 384 56 
+t 30 204 199 22 Retract acceleration
+t 30 227 248 20 For pulling the filament back
+t 280 204 106 22 500 mm/s²
+b 16 242 384 56 
+t 30 266 113 22 Corner limit
+t 30 289 303 20 Higher is faster, with more shaking
+t 302 266 84 22 0.08 mm
+b 408 56 56 98 
+t 414 186 44 20 1 of 5
+b 408 206 56 98 
+= S_HEAT|not in this printer
+b 0 0 72 56 
+t 60 39 56 27 Heat
+b 16 56 384 56 
+t 30 80 109 22 Cooling fan
+t 30 103 147 20 Air on the plastic
+t 351 80 35 22 0 %
+b 16 118 384 56 
+t 30 142 84 22 Case fan
+t 30 165 257 20 This printer does not report it
+t 377 142 9 22 -
+b 16 180 384 56 
+t 30 204 151 22 Case fan at rest
+t 30 227 257 20 This printer does not report it
+t 377 204 9 22 -
+b 16 242 384 56 
+t 30 266 160 22 Case fan runs on
+t 30 289 257 20 This printer does not report it
+t 377 266 9 22 -
+b 408 56 56 98 
+t 414 186 44 20 1 of 5
+b 408 206 56 98 
+= EDIT|
+b 0 0 72 56 
+t 60 39 227 27 Top accel. filament
+t 16 76 211 22 No file can go above it
+b 16 86 120 64 
+t 191 119 98 34 20000
+t 211 144 58 20 mm/s²
+b 344 86 120 64 
+t 16 171 112 20 100 to 20000
+t 231 171 233 20 Max acceleration E, M201 E
+b 16 180 219 50 Type it
+b 245 180 219 50 Normal: 5000
+b 16 240 180 64 Cancel
+b 212 240 252 64 Use it
+= SHEET|4
+b 0 0 72 56 
+t 60 39 200 27 Files on the stick
+b 16 56 448 56 
+t 32 93 131 24 Newest first
+b 16 118 448 56 
+t 32 155 118 24 Oldest first
+b 16 180 448 56 
+t 32 217 61 24 A to Z
+b 16 242 448 56 
+t 32 279 61 24 Z to A
+= SHEET|8, page 2
+b 0 0 72 56 
+t 60 39 174 27 Goes dim after
+b 16 56 384 56 
+t 32 93 87 24 1 minute
+b 16 118 384 56 
+t 32 155 104 24 2 minutes
+b 16 180 384 56 
+t 32 217 103 24 5 minutes
+b 16 242 384 56 
+t 32 279 113 24 10 minutes
+b 408 56 56 98 
+t 412 186 48 20 2 of 2
+b 408 206 56 98 
+= SHEET|colours
+b 0 0 72 56 
+t 60 39 258 27 Colour of the filament
+b 16 56 106 122 
+t 40 160 58 22 Green
+b 130 56 106 122 
+t 154 160 57 22 White
+b 244 56 106 122 
+t 270 160 54 22 Black
+b 358 56 106 122 
+t 389 160 44 22 Grey
+b 16 182 106 122 
+t 50 286 38 22 Red
+b 130 182 106 122 
+t 162 286 43 22 Blue
+b 244 182 106 122 
+t 265 286 65 22 Yellow
+b 358 182 106 122 
+t 376 286 69 22 Orange
+= BRIGHT|
+b 0 0 72 56 
+t 60 39 129 27 Brightness
+t 16 110 48 24 Now
+b 200 72 76 58 
+t 302 111 60 28 70 %
+b 388 72 76 58 
+t 16 184 103 24 When idle
+b 200 146 76 58 
+t 301 185 63 28 40 %
+b 388 146 76 58 
+b 16 240 448 64 Good
+= ASK|change
+t 16 100 448 34 Change "Steps X"?
+t 16 146 448 24 From 80 to 81. Changes the size of prints.
+b 16 240 180 64 Change it
+b 212 240 252 64 Back
+= ASK|expert
+t 68 100 396 34 Nozzle P
+t 16 146 448 24 Only change this if you know why.
+b 16 240 180 64 Continue
+b 212 240 252 64 Back
+= ASK|helper
+t 68 86 396 34 This part is for your helper
+t 16 172 448 24 Wrong values can damage the printer.
+b 16 240 180 64 Continue
+b 212 240 252 64 Back
+= ASK|factory
+t 68 86 396 34 Back to factory values?
+t 16 132 448 24 The nozzle height and the bed map are kept. Make a copy first.
+b 16 240 150 64 Do it
+b 176 240 150 64 Copy first
+b 336 240 128 64 Back
+= ASK|emergency
+t 68 86 396 34 Stop everything now?
+t 16 132 448 24 The printer must be switched off and on afterwards.
+b 16 240 180 64 Stop now
+b 212 240 252 64 Back
+= ASK|delete
+t 16 100 448 34 Delete Plant pot?
+t 16 146 448 24 It cannot be brought back.
+b 16 240 180 64 Delete
+b 212 240 252 64 Keep it
+= ASK|filament
+t 16 100 448 34 Is PETG in the printer?
+t 16 146 448 24 The screen remembers PLA.
+b 16 240 180 64 Yes, it is in
+b 212 240 252 64 Change filament
+= ASK|measure for
+t 16 86 448 34 Is the bed empty?
+t 16 132 448 24 The sensor taps 100 places. About 12 minutes. The bed is heated for PLA, 60°.
+b 16 240 150 64 Not yet
+b 176 240 150 64 Other
+b 336 240 128 64 Measure
+= ASK|turn off
+t 16 86 448 34 Turn off the printer?
+t 16 132 448 24 Then wait until this screen says that it is safe.
+b 16 240 180 64 Back
+b 212 240 252 64 Turn off
+= WORK|
+t 18 39 96 27 Test job
+t 16 92 448 24 It does something long.
+t 16 186 153 22 About 3 min left
+b 16 240 220 64 Emergency stop
+b 336 240 128 64 Stop
+= WORK|no bar
+t 18 39 96 27 Test job
+t 16 92 448 24 It does something long.
+t 16 186 161 22 Running for 0:05
+b 16 240 220 64 Emergency stop
+b 336 240 128 64 Stop
+= WORK|with a drawing
+t 18 39 265 27 Measuring the corners
+t 238 84 226 24 A small pin taps the bed. Keep your hands out.
+t 238 214 50 22 1 of 4
+b 16 240 220 64 Emergency stop
+b 336 240 128 64 Stop
+= WORK|homing, stop pressed
+t 18 39 108 27 Stopping
+t 16 92 448 24 It finds its start first. Then it stops.
+t 16 186 161 22 Running for 0:03
+b 16 240 220 64 Emergency stop
+= RESTART|
+b 0 0 72 56 
+t 60 39 193 27 Stop and restart
+b 16 56 384 56 
+t 30 80 158 22 Emergency stop
+t 30 103 283 20 All off at once. Then switch it off
+b 16 118 384 56 
+t 30 142 155 22 Skip the waiting
+t 30 165 217 20 Goes on without the heat
+b 16 180 384 56 
+t 30 204 141 22 Stop all moves
+t 30 227 227 20 The head stops where it is
+b 16 242 384 56 
+t 30 266 138 22 Everything off
+t 30 289 211 20 Heaters, fan and motors
+b 408 56 56 98 
+t 414 186 44 20 1 of 2
+b 408 206 56 98 
