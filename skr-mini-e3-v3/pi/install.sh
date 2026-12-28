@@ -1,11 +1,13 @@
 #!/bin/bash
 # Sets up the Raspberry Pi side of the printer: the Wi-Fi service for the touch
-# screen, the serial port, the name on the network, logs in RAM, and OctoPrint.
+# screen, the serial port, the name on the network, logs in RAM, OctoPrint, and
+# the vibration check with the sensor on the print head.
 #
 #   sudo ./install.sh              show the changes, ask, then make them
 #   sudo ./install.sh --dry-run    only show the changes
 #
-# Options: --country XX  --hostname NAME  --no-octoprint  --yes  --dry-run
+# Options: --country XX  --hostname NAME  --no-octoprint  --no-vibration  --yes
+#          --dry-run
 #
 # Safe to run again: it only changes what is not right yet.
 # For Raspberry Pi OS or OctoPi with NetworkManager (Debian 12 or newer).
@@ -15,13 +17,15 @@ set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=${PRINTER_WIFI_TEST_ROOT:-}       # only for tests: a folder instead of /
 TARGET=/opt/printer-wifi
+SHAPER_TARGET=/opt/printer-shaper
 KEY_FILE=/etc/printer-wifi/octoprint.key
 BEGIN="# BEGIN printer-wifi"
 END="# END printer-wifi"
 
-COUNTRY="" NEW_NAME="" YES=no DRY_RUN=no OCTOPRINT=yes KEY=""
+COUNTRY="" NEW_NAME="" YES=no DRY_RUN=no OCTOPRINT=yes VIBRATION=yes KEY=""
 MODE=show           # "show" prints the plan, "do" makes the changes
 CHANGES=0
+RESTART_OCTOPRINT=no
 
 say()  { printf '%s\n' "$*"; }
 warn() { printf 'NOTE: %s\n' "$*"; }
@@ -32,9 +36,10 @@ while [ $# -gt 0 ]; do
     --country)      COUNTRY=${2:-}; shift 2 || stop "--country needs two letters" ;;
     --hostname)     NEW_NAME=${2:-}; shift 2 || stop "--hostname needs a name" ;;
     --no-octoprint) OCTOPRINT=no; shift ;;
+    --no-vibration) VIBRATION=no; shift ;;
     --yes)          YES=yes; shift ;;
     --dry-run)      DRY_RUN=yes; shift ;;
-    -h|--help)      sed -n '2,13s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help)      sed -n '2,15s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *)              stop "unknown option: $1" ;;
   esac
 done
@@ -157,14 +162,35 @@ if [ "$OCTOPRINT" = yes ] && [ "$YES" = no ] && [ "$DRY_RUN" = no ]; then
   if [ -n "$KEY" ] && ! [[ $KEY =~ ^[A-Za-z0-9_-]{8,200}$ ]]; then stop "that is not an API key"; fi
 fi
 
-# OctoPrint's log folder, for the logs in RAM
-LOG_FOLDER="" LOG_OWNER=""
+# OctoPrint's folder, for the logs in RAM and for the plugin
+OCTO_FOLDER="" OCTO_OWNER="" LOG_FOLDER="" LOG_OWNER=""
 OCTO_USER=$(systemctl show -p User --value octoprint.service 2>/dev/null || true)
 if [ -n "$OCTO_USER" ]; then
   LINE=$(getent passwd "$OCTO_USER" || true)
   if [ -n "$LINE" ]; then
-    LOG_FOLDER=$(printf '%s' "$LINE" | cut -d: -f6)/.octoprint/logs
-    LOG_OWNER="uid=$(printf '%s' "$LINE" | cut -d: -f3),gid=$(printf '%s' "$LINE" | cut -d: -f4)"
+    OCTO_USER=$(printf '%s' "$LINE" | cut -d: -f1)
+    OCTO_FOLDER=$(printf '%s' "$LINE" | cut -d: -f6)/.octoprint
+    OCTO_OWNER=$(printf '%s' "$LINE" | cut -d: -f3,4)
+    LOG_FOLDER=$OCTO_FOLDER/logs
+    LOG_OWNER="uid=${OCTO_OWNER%:*},gid=${OCTO_OWNER#*:}"
+  fi
+fi
+
+# "scp -r pi ...:printer-pi" puts the folder INTO printer-pi if that is already there. Then this file is the old one
+if [ -f "$HERE/pi/install.sh" ]; then
+  stop "there is a second installer in $HERE/pi. Nothing was changed." \
+    "Delete the whole folder $HERE and copy both folders again (README, 'Update')"
+fi
+
+# The vibration check needs the folder "shaper" and OctoPrint
+if [ "$VIBRATION" = yes ]; then
+  SHAPER=$HERE/shaper                               # as the README copies it
+  [ -d "$SHAPER" ] || SHAPER=$HERE/../shaper        # as in the project
+  [ -f "$SHAPER/listener.py" ] ||
+    stop "the folder 'shaper' is missing. Copy it too (README, step 3), or add --no-vibration"
+  if [ -z "$OCTO_FOLDER" ] || [ ! -d "$ROOT$OCTO_FOLDER" ]; then
+    warn "OctoPrint was not found, so the vibration check is left out."
+    VIBRATION=no
   fi
 fi
 
@@ -284,11 +310,40 @@ set_service() {
   fi
 }
 
+set_vibration() {
+  # The sensor (ADXL345) is on the SPI pins. "0" means on.
+  if [ "$(raspi-config nonint get_spi 2>/dev/null || true)" != 0 ]; then
+    change "switch SPI on, for the vibration sensor"
+    if doing; then raspi-config nonint do_spi 0 || stop "could not switch SPI on"; fi
+  fi
+
+  local before=$CHANGES file plugin=$OCTO_FOLDER/plugins/vibration_check
+  if [[ " $(id -nG "$OCTO_USER" 2>/dev/null || true) " != *" spi "* ]]; then
+    change "let OctoPrint's user ($OCTO_USER) use the sensor (group spi)"
+    if doing; then usermod -aG spi "$OCTO_USER" || stop "could not add $OCTO_USER to the group spi"; fi
+  fi
+  # Recording must not wait for other programs, or samples get lost.
+  put_text /etc/systemd/system/octoprint.service.d/90-vibration-check.conf 0644 "# The vibration check may ask to be served first (real-time priority) while it records.
+[Service]
+LimitRTPRIO=10" "let the vibration check be served first"
+  for file in "$SHAPER"/*.py; do
+    put_file "$file" "$SHAPER_TARGET/$(basename "$file")" 0644
+  done
+  for file in "$HERE"/octoprint/plugins/vibration_check/*.py; do
+    put_file "$file" "$plugin/$(basename "$file")" 0644
+  done
+  if [ "$CHANGES" -ne "$before" ]; then
+    RESTART_OCTOPRINT=yes
+    if doing; then chown -R "$OCTO_OWNER" "$ROOT$OCTO_FOLDER/plugins"; fi
+  fi
+}
+
 all_changes() {
   CHANGES=0
   set_packages
   set_country
   set_name
+  if [ "$VIBRATION" = yes ]; then set_vibration; fi    # first, so our own part stays last in config.txt
   set_serial
   set_wifi_leftovers
   set_logs
@@ -335,6 +390,10 @@ if [[ $PORT_NOW == *ttyAMA0 ]] && ! grep -Eq 'console=(serial0|ttyAMA0)' "$ROOT/
   systemctl restart printer-wifi.service || warn "the service did not start. See: journalctl -u printer-wifi"
   say "Self-test:"
   python3 "$ROOT$TARGET/printer_wifi.py" --check || warn "see the lines marked BAD above"
+  if [ $RESTART_OCTOPRINT = yes ]; then
+    say "When nobody prints, restart OctoPrint once. Only then the vibration check works:"
+    say "  sudo systemctl restart octoprint"
+  fi
   say "Done."
 else
   say "Done. Restart the Pi now:  sudo reboot"

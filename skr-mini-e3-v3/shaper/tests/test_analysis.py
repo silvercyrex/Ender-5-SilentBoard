@@ -12,7 +12,7 @@ from array import array
 from support import record
 
 from analysis import analyze, check_pair
-from simulation import Mode, rattle, ringing_after_corner, sweep_acceleration
+from simulation import Mode, leftovers, rattle, ringing_after_corner, sweep_acceleration
 from sweep import Sweep
 
 SWEEP = Sweep()
@@ -46,6 +46,17 @@ class Good(unittest.TestCase):
     def test_light_damping_with_less_strength(self):
         sweep = Sweep(correction=1)
         self.check(measure(signal((40, 0.02), C=1), sweep), 40, 0.02)
+
+    def test_slow_with_very_light_damping(self):
+        """Such a spring swings on for seconds. It must come out as one spring, not as two that fight each other."""
+        rng = random.Random(9)
+        for frequency, damping in ((23, 0.02), (26, 0.017), (29, 0.02), (33, 0.017)):
+            with self.subTest(frequency=frequency, damping=damping):
+                result = measure(signal((frequency, damping), before=leftovers(rng)))
+                self.assertEqual(result.refusals, [])
+                self.assertEqual(len(result.springs), 1, result.springs)
+                self.assertAlmostEqual(result.frequency, frequency, delta=0.005 * frequency)
+                self.assertAlmostEqual(result.damping, damping, delta=0.06 * damping)
 
     def test_noise(self):
         self.check(measure(signal((45, 0.06)), noise=0.15), 45, 0.06)

@@ -194,13 +194,57 @@ class FakeAttempt(pw.Attempt):
         self.closed = True
 
 
-class FakeOctoPrint:
-    """OctoPrint seen from outside: state, connect, disconnect."""
+class FakePlugin:
+    """OctoPrint's plugin "vibration_check": a calibration that ends well, in a few seconds."""
 
-    def __init__(self, state=pw.READY):
+    STEPS = [("HOMING", "X", 3), ("SHAKING", "X", 6), ("THINKING", "X", 2),
+             ("HOMING", "Y", 3), ("SHAKING", "Y", 6), ("THINKING", "Y", 2), ("SAVING", "-", 2)]
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.begun = self.ended = None
+        self.x = self.y = None
+
+    def status(self):
+        state, axis, percent = self.ended or ("IDLE", "-", 0)
+        if self.begun is not None:
+            passed, whole = self.clock() - self.begun, sum(step[2] for step in self.STEPS)
+            percent = int(100 * passed / whole)
+            for state, axis, seconds in self.STEPS:
+                if passed < seconds:
+                    break
+                passed -= seconds
+            else:
+                self.begun, self.x, self.y = None, 45.07, 38.2
+                state, axis, percent = self.ended = ("DONE", "-", 100)
+        return {"state": state, "axis": axis, "percent": percent, "x": self.x, "y": self.y,
+                "code": "", "text": "for people"}
+
+    def command(self, command):
+        if command == "start" and self.begun is None:
+            self.begun = self.clock()
+        elif command == "stop" and self.begun is not None:
+            self.begun, self.ended = None, ("STOPPED", "-", 0)
+        return self.status()
+
+
+class FakeOctoPrint:
+    """OctoPrint seen from outside: state, connect, disconnect, and the plugin."""
+
+    def __init__(self, state=pw.READY, clock=None):
         self.now = state
         self.calls = []
         self.refuse = False
+        self.plugin = FakePlugin(clock) if clock else None
+        self.reply = None       # (status, data) or an exception, instead of the plugin's
+
+    def request(self, method, path, body=None, timeout=5.0):
+        assert path == "/api/plugin/vibration_check" and timeout < 2
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        if self.reply or not self.plugin:
+            return self.reply or (404 if method == "GET" else 400, {})
+        return 200, self.plugin.command(body["command"]) if body else self.plugin.status()
 
     def state(self, timeout=5.0):
         return self.now
@@ -226,13 +270,13 @@ class Rig:
         self.port = FakePort()
         self.backend = FakeBackend(self.clock, world if world is not None else {})
         self.logic = pw.JoinLogic(self.backend, self.clock, self.clock.wait)
-        self.octoprint = FakeOctoPrint()
+        self.octoprint = FakeOctoPrint(clock=self.clock)
         self.guard = pw.PrintGuard(self.octoprint, None, self.clock)
         self.power = []
         self.service = pw.Service(
             self.port, self.logic, self.guard, self.octoprint,
             lambda: self.power.append("off"), lambda: "ender5.local",
-            sleep=self.clock.sleep)
+            sleep=self.clock.sleep, clock=self.clock)
 
     def say(self, text):
         """Send one correct line from the screen."""
@@ -241,7 +285,7 @@ class Rig:
     def ask(self, text):
         """Send a line, do the slow work, return the answer."""
         self.say(text)
-        while self.service.run_job():
+        while self.service.run_job() or self.service.calibration.run_one():
             pass
         return self.port.take()
 

@@ -1,5 +1,5 @@
 diff --git a/TFT/src/User/API/Mainboard_AckHandler.c b/TFT/src/User/API/Mainboard_AckHandler.c
-index 79d0779..957462d 100644
+index 79d0779..860da29 100644
 --- a/TFT/src/User/API/Mainboard_AckHandler.c
 +++ b/TFT/src/User/API/Mainboard_AckHandler.c
 @@ -1,5 +1,6 @@
@@ -19,7 +19,17 @@ index 79d0779..957462d 100644
    if (isKnown)
    {
      if (knownEcho[i].notifyType == ECHO_NOTIFY_NONE)
-@@ -283,7 +287,8 @@ static inline void hostActionCommands(void)
+@@ -265,6 +269,9 @@ static inline void hostActionCommands(void)
+     }
+     else
+     {
++      if (ack_continue_seen("Vibration"))  // from OctoPrint's plugin
++        printGuardCheckSeen();
++
+       statusSetMsg(magic_echo, ack_cache + index);  // always display the notification on status screen
+ 
+       if (!ack_continue_seen("Ready."))  // avoid to display unneeded/frequent useless notifications (e.g. "My printer Ready.")
+@@ -283,7 +290,8 @@ static inline void hostActionCommands(void)
    }
    else if (ack_seen(":print_end"))  // print ended from remote host (e.g. OctoPrint etc.)
    {
@@ -29,7 +39,7 @@ index 79d0779..957462d 100644
    }
    else if (ack_seen(":pause") || ack_seen(":paused"))
    {
-@@ -306,7 +311,8 @@ static inline void hostActionCommands(void)
+@@ -306,7 +314,8 @@ static inline void hostActionCommands(void)
    }
    else if (ack_seen(":cancel"))  // to be added to Marlin abortprint routine
    {
@@ -39,7 +49,7 @@ index 79d0779..957462d 100644
    }
    else if (ack_seen(":prompt_begin "))
    {
-@@ -618,6 +624,7 @@ void parseAck(void)
+@@ -618,6 +627,7 @@ void parseAck(void)
  
        avoid_terminal = !infoSettings.terminal_ack;
        heatSetNextUpdateTime();  // set next temperature query time or timeout
@@ -47,7 +57,7 @@ index 79d0779..957462d 100644
      }
      // parse and store M114 E, extruder position. Required "M114_DETAIL" in Marlin
      else if (ack_seen("Count E:"))
-@@ -641,6 +648,8 @@ void parseAck(void)
+@@ -641,6 +651,8 @@ void parseAck(void)
              coordinateSetAxisActual(E_AXIS, ack_value());
          }
        }
@@ -56,6 +66,22 @@ index 79d0779..957462d 100644
      }
      // parse and store feed rate percentage
      else if (ack_seen("FR:") || (infoMachineSettings.firmwareType == FW_SMOOTHIEWARE && ack_seen("Speed factor at ")))
+@@ -1401,6 +1413,15 @@ void parseAck(void)
+         ackPopupInfo(magic_error);
+       }
+     }
++    // the answers to M496
++    else if (ack_starts_with("Resonance Test aborted"))
++    {
++      printGuardStopAnswer(true);
++    }
++    else if (ack_seen("Resonance Test to abort") || ack_seen("Unknown command: \"M496"))  // nothing to abort
++    {
++      printGuardStopAnswer(false);
++    }
+     // parse echo messages
+     else if (ack_starts_with(magic_echo))
+     {
 diff --git a/TFT/src/User/API/Mainboard_CmdHandler.c b/TFT/src/User/API/Mainboard_CmdHandler.c
 index aa21297..832fe6e 100644
 --- a/TFT/src/User/API/Mainboard_CmdHandler.c
@@ -128,24 +154,26 @@ index aa21297..832fe6e 100644
                #ifdef FIL_RUNOUT_PIN
                  if (i == E_AXIS)  // reset SFS status. Avoid false Filament runout caused by G92 resetting E-axis position
 diff --git a/TFT/src/User/API/Mainboard_FlowControl.c b/TFT/src/User/API/Mainboard_FlowControl.c
-index ab6c15f..8f876c8 100644
+index ab6c15f..b902e5c 100644
 --- a/TFT/src/User/API/Mainboard_FlowControl.c
 +++ b/TFT/src/User/API/Mainboard_FlowControl.c
-@@ -1,6 +1,9 @@
+@@ -1,6 +1,10 @@
  #include "Mainboard_FlowControl.h"
  #include "includes.h"
  #include "RRFStatusControl.h"
 +#include "Maintainer.h"
 +#include "PrintGuard.h"
++#include "Vibration.h"
 +#include "WiFiPort.h"
  
  CLOCKS mcuClocks;
  PRIORITY_COUNTER priorityCounter;
-@@ -51,6 +54,10 @@ void loopBackEnd(void)
+@@ -51,6 +55,11 @@ void loopBackEnd(void)
      Serial_GetFromUART();
    #endif
  
 +  wifiPortLoop();
++  vibrationLoop();
 +  printGuardLoop();
 +  maintainerLoop();
 +
@@ -166,6 +194,7 @@ index 4279d48..44e63ae 100644
  // menu macros
  #define OPEN_MENU(x)    infoMenu.menu[++infoMenu.cur] = x
 diff --git a/TFT/src/User/API/Printing.c b/TFT/src/User/API/Printing.c
+index 2d8ee26..53e3248 100644
 --- a/TFT/src/User/API/Printing.c
 +++ b/TFT/src/User/API/Printing.c
 @@ -1,5 +1,6 @@
@@ -464,13 +493,14 @@ index 655e088..6ae9ac3 100644
  
    // set item types
 diff --git a/TFT/src/User/Menu/MachineSettings.c b/TFT/src/User/Menu/MachineSettings.c
-index 1777c2a..3426153 100644
+index 1777c2a..bd9f7bc 100644
 --- a/TFT/src/User/Menu/MachineSettings.c
 +++ b/TFT/src/User/Menu/MachineSettings.c
-@@ -1,8 +1,11 @@
+@@ -1,8 +1,12 @@
  #include "MachineSettings.h"
  #include "includes.h"
 +#include "Maintainer.h"
++#include "Vibration.h"
  
  void menuCustom(void)
  {
@@ -479,7 +509,7 @@ index 1777c2a..3426153 100644
    CUSTOM_GCODES customcodes;
  
    // load custom codes
-@@ -93,6 +96,8 @@ static void menuEepromSettings(void)
+@@ -93,6 +97,8 @@ static void menuEepromSettings(void)
  
  void menuMachineSettings(void)
  {
@@ -488,6 +518,38 @@ index 1777c2a..3426153 100644
    // 1 title, ITEM_PER_PAGE items (icon + label)
    MENUITEMS machineSettingsItems = {
      // title
+@@ -109,7 +115,7 @@ void menuMachineSettings(void)
+       #else
+         {ICON_NULL,                    LABEL_NULL},
+       #endif
+-      {ICON_NULL,                    LABEL_NULL},
++      {ICON_NORMAL_SPEED,            {.address = "Vibration"}},
+       {ICON_BACK,                    LABEL_BACK},
+     }
+   };
+@@ -122,12 +128,6 @@ void menuMachineSettings(void)
+ 
+   KEY_VALUES curIndex = KEY_IDLE;
+ 
+-  if (infoMachineSettings.caseLightsBrightness == ENABLED)
+-  {
+-    machineSettingsItems.items[KEY_ICON_6].icon = ICON_CASE_LIGHT;
+-    machineSettingsItems.items[KEY_ICON_6].label.index = LABEL_CASE_LIGHT;
+-  }
+-
+   menuDrawPage(&machineSettingsItems);
+ 
+   while (MENU_IS(menuMachineSettings))
+@@ -164,8 +164,7 @@ void menuMachineSettings(void)
+       #endif
+ 
+       case KEY_ICON_6:
+-        if (infoMachineSettings.caseLightsBrightness == ENABLED)
+-          OPEN_MENU(menuCaseLight);
++        vibrationAsk();
+         break;
+ 
+       case KEY_ICON_7:
 diff --git a/TFT/src/User/Menu/MainPage.c b/TFT/src/User/Menu/MainPage.c
 index 937de3f..71979e8 100644
 --- a/TFT/src/User/Menu/MainPage.c

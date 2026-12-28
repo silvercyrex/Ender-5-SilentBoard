@@ -135,6 +135,11 @@ void pageSetText(const char * text)
   GUI_RestoreColorDefault();
 }
 
+const char * pageGetText(void)
+{
+  return shownText;
+}
+
 uint16_t pageGetKey(void)
 {
   uint16_t key = KEY_GetValue(COUNT(keyRect), keyRect);

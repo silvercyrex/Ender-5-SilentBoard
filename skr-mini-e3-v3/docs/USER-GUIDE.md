@@ -11,8 +11,9 @@ The first page shows the temperatures. **Menu** leads to everything else. After 
 ## Print from the computer
 
 1. Take the old print off the bed.
-2. In OrcaSlicer press **Slice plate**, then **Print** or **Upload and print**.
-3. The printer first heats up. That takes some minutes, and it does not move much. This is normal.
+2. In OrcaSlicer, below the 3D view, tick **Quick vibration check** for cleaner corners. It adds 2 to 3 minutes.
+3. Press **Slice plate**, then **Print** or **Upload and print**.
+4. The printer first heats up. That takes some minutes. With the tick, the head then shakes and hums twice. This is normal.
 
 ## Print from a USB stick
 
@@ -56,8 +57,9 @@ The first page shows the temperatures. **Menu** leads to everything else. After 
 | You see | Do this |
 | --- | --- |
 | The print does not stick, or there is a mess of plastic | Press **Stop**. Wait until it is cool, then clean the bed |
+| "Vibrations: not sure" or "Unclear: do a full calibration" | The print is fine. If you see "Unclear" every time, tell your helper |
 | "Wi-Fi is not answering" | Print from a USB stick. Later use **Turn off** and switch the printer on again |
 | A message with **Error**, a bad smell or smoke | Switch the printer off, pull the plug, and call your helper |
 | The nozzle scratches the bed | Switch the printer off at once and call your helper |
 
-Leave **Settings** alone. It is for your helper.
+Leave **Settings** alone. It is for your helper, also the full vibration calibration in there.

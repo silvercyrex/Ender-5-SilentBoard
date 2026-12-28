@@ -12,7 +12,6 @@ See README.md first. The printer homes and shakes.
 
 import argparse
 import datetime
-import gc
 import gzip
 import json
 import os
@@ -20,7 +19,7 @@ import signal
 import sys
 from array import array
 
-from adxl345 import Adxl345, Recording, Samples, SensorError, SpiDevice, check_still
+from adxl345 import Adxl345, Recording, Samples, SensorError, SpiDevice, check_still, hurry
 from analysis import analyze, check_pair
 from chart import draw
 from printer import (Clock, OctoPrint, OctoPrintError, Printer, PrinterError, SerialPort,
@@ -80,12 +79,7 @@ class System:
         return os.path.exists(SCREEN_FLAG)
 
     def hurry(self, on):
-        """Ask Linux to serve us before other programs while we record. Works only as root."""
-        (gc.disable if on else gc.enable)()
-        try:
-            os.sched_setscheduler(0, os.SCHED_FIFO if on else os.SCHED_OTHER, os.sched_param(5 if on else 0))
-        except (AttributeError, OSError):
-            pass
+        hurry(on)
 
     def on_signal(self, handler):
         for name in ("SIGINT", "SIGTERM", "SIGHUP"):

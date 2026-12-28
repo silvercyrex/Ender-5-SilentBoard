@@ -1,8 +1,9 @@
-// Tests for WiFiLink.c and TurnOff.c: no screen, no hardware
+// Tests for WiFiLink.c, TurnOff.c and Vibration.c: no screen, no hardware
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "TurnOff.h"
+#include "Vibration.h"
 #include "WiFiLink.h"
 
 static uint32_t now = 0;
@@ -297,9 +298,122 @@ static void testTurnOff(void)
   contact(); cold(); in.tempKnown = false; turnOffStart(&in, off); go(20010); in.tempKnown = true; in.nozzle = 200; CHECK(go(5) == TURN_OFF_COOLING);
 }
 
+static void testShapeLine(void)
+{
+  contact();
+  CHECK(wifiInfo->shape.state == SHAPE_UNKNOWN);
+  say("SHAPE SHAKING X 40 451 382 -");
+  CHECK(wifiInfo->shape.state == SHAPE_SHAKING && wifiInfo->shape.axis == 'X' && wifiInfo->shape.percent == 40 && wifiInfo->shape.x == 451 && wifiInfo->shape.y == 382 && wifiInfo->shape.code == SHAPE_CODE_NONE);
+  SHAPE_INFO before = wifiInfo->shape;
+  static const char * const bad[] = {
+    "SHAPE", "SHAPE IDLE", "SHAPE IDLE - 0 0 0", "SHAPE IDLE - 0 0 0 - -", "SHAPE idle - 0 0 0 -", "SHAPE WORKING - 0 0 0 -", "SHAPE IDLE Z 0 0 0 -", "SHAPE IDLE XY 0 0 0 -", "SHAPE IDLE - 101 0 0 -", "SHAPE IDLE - -1 0 0 -",
+    "SHAPE IDLE - 0 45.1 0 -", "SHAPE IDLE - 0 0 10000 -", "SHAPE IDLE - x 0 0 -", "SHAPE  IDLE - 0 0 0 -", "SHAPE IDLE - 0 0 0 ", "SHAPE  - 0 0 0 -", "SHAPE START", "SHAPE STOP", "SHAPE IDLE - 0 None 0 -", "SHAPE IDLE - 0 00000 0 -"};
+  for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) { say(bad[i]); CHECK(!memcmp(&before, &wifiInfo->shape, sizeof before)); }
+  raw("@W SHAPE IDLE - 0 0 0 -*00\n"); CHECK(!memcmp(&before, &wifiInfo->shape, sizeof before));
+  static const char * const codes[] = {"-", "NOPLUGIN", "NOOCTO", "NOPRINTER", "NOSENSOR", "HOT", "PRINTING", "UNCLEAR", "LOST", "PRINTER", "NOQUICK", "INTERNAL"};
+  char s[80];
+  for (int i = 0; i <= SHAPE_CODE_INTERNAL; i++) { sprintf(s, "SHAPE FAILED - 100 0 0 %s", codes[i]); say(s); CHECK(wifiInfo->shape.code == (SHAPE_CODE) i && wifiInfo->shape.state == SHAPE_FAILED); }
+  say("SHAPE NONE - 0 0 0 SOMETHINGNEW"); CHECK(wifiInfo->shape.code == SHAPE_CODE_INTERNAL && wifiInfo->shape.state == SHAPE_NONE);
+}
+
+static void testShapeLink(void)
+{
+  // nothing is asked while the page is closed. Open: once per second, one question after the other
+  contact(); run(20000); CHECK(count("SHAPE") == 0);
+  wifiLinkShapeWatch(true); run(1); CHECK(strstr(sent, "@W SHAPE*") && wifiLinkShapeLink() == SHAPE_LINK_WAIT);
+  sent[0] = 0; for (int i = 0; i < 10; i++) { say("SHAPE IDLE - 0 0 0 -"); run(1000); } CHECK(count("SHAPE") == 10 && wifiLinkShapeLink() == SHAPE_LINK_OK);
+  // one or two lost answers are no alarm
+  run(5200); CHECK(wifiLinkShapeLink() == SHAPE_LINK_OK && was("STATUS")); run(5000); CHECK(wifiLinkShapeLink() == SHAPE_LINK_STARTING); run(WIFI_STARTUP_MS); CHECK(wifiLinkShapeLink() == SHAPE_LINK_SILENT);
+  say("SHAPE IDLE - 0 0 0 -"); CHECK(wifiLinkShapeLink() == SHAPE_LINK_OK);
+  wifiLinkShapeWatch(false); run(1000); sent[0] = 0; run(60000); CHECK(count("SHAPE") == 0);
+
+  // a Pi without this question: it still answers STATUS
+  contact(); wifiLinkShapeWatch(true); run(1);
+  uint32_t t = now; while (wifiLinkShapeLink() != SHAPE_LINK_OLD && now - t < 60000) { sent[0] = 0; run(50); if (was("STATUS")) say("STATE IDLE"); }
+  CHECK(now - t >= 4000 && now - t <= 6000);
+  // a Pi that has just started and knows it: not "old", even though the first questions were lost
+  fresh(); wifiLinkShapeWatch(true); run(6000); CHECK(wifiLinkShapeLink() == SHAPE_LINK_STARTING); say("HELLO 1 PI"); say("STATE IDLE"); CHECK(wifiLinkShapeLink() != SHAPE_LINK_OLD); say("SHAPE IDLE - 0 0 0 -"); CHECK(wifiLinkShapeLink() == SHAPE_LINK_OK);
+
+  // START: once, and again only after looking
+  contact(); wifiLinkShapeWatch(true); run(1); say("SHAPE DONE - 100 451 382 -"); sent[0] = 0; wifiLinkShapeStart(); run(5); CHECK(was("SHAPE START") && wifiLinkShapeStarting());
+  run(WIFI_ANSWER_MS + 1000); CHECK(count("START") == 1 && was("SHAPE")); say("SHAPE HOMING X 0 0 0 -"); run(5000); CHECK(count("START") == 1 && !wifiLinkShapeStarting() && wifiLinkShapeRuns());
+  contact(); wifiLinkShapeWatch(true); run(1); say("SHAPE IDLE - 0 0 0 -"); sent[0] = 0; wifiLinkShapeStart(); run(WIFI_ANSWER_MS + 1100); say("SHAPE IDLE - 0 0 0 -"); run(5); CHECK(count("START") == 2);
+  run(60000); CHECK(!wifiLinkShapeStarting() && count("START") == 2); sent[0] = 0; say("SHAPE IDLE - 0 0 0 -"); run(5000); CHECK(count("START") == 0);  // never late
+
+  // an open question comes first, its answer is not the answer to START
+  contact(); wifiLinkShapeWatch(true); run(1); wifiLinkShapeStart(); run(5); CHECK(count("START") == 0); say("SHAPE FAILED - 0 0 0 HOT"); CHECK(wifiLinkShapeStarting()); run(5); CHECK(count("START") == 1);
+  say("SHAPE IDLE - 0 0 0 -"); CHECK(wifiLinkShapeStarting()); run(1100); say("SHAPE HOMING X 0 0 0 -"); CHECK(!wifiLinkShapeStarting());
+
+  // STOP goes out at once and is repeated until it has ended
+  sent[0] = 0; run(1000); CHECK(count("SHAPE") == 1); wifiLinkShapeStop(); CHECK(was("SHAPE STOP") && wifiLinkShapeStopping());
+  say("SHAPE HOMING X 1 0 0 -"); CHECK(wifiLinkShapeStopping()); for (int i = 0; i < 20; i++) { run(1000); say("SHAPE HOMING X 1 0 0 -"); }
+  CHECK(count("STOP") >= 6 && count("STOP") <= 9); wifiLinkShapeWatch(false); run(3000); say("SHAPE STOPPED - 0 0 0 -"); CHECK(!wifiLinkShapeStopping()); run(1000); sent[0] = 0; run(20000); CHECK(count("SHAPE") == 0);
+  // the answer to the question before STOP says "STOPPED" from an older test: it does not count
+  wifiLinkShapeWatch(true); run(1); wifiLinkShapeStop(); say("SHAPE STOPPED - 0 0 0 -"); CHECK(wifiLinkShapeStopping()); say("SHAPE STOPPED - 0 0 0 -"); CHECK(!wifiLinkShapeStopping());
+  wifiLinkShapeStop(); sent[0] = 0; run(SHAPE_STOP_MS + 60000); CHECK(!wifiLinkShapeStopping() && count("STOP") > 60 && count("STOP") < 75);  // no answer at all: not forever
+
+  // time wraps around after 49 days
+  now = 0xFFFFFFFF - 5000; wifiLinkInit(&io); wifiLinkShapeWatch(true); run(1); say("SHAPE IDLE - 0 0 0 -"); wifiLinkShapeStart(); run(5); say("SHAPE HOMING X 0 0 0 -"); sent[0] = 0;
+  for (int i = 0; i < 20; i++) { run(1000); say("SHAPE HOMING X 0 0 0 -"); } CHECK(count("SHAPE") == 20 && wifiLinkShapeSilence() == 0 && wifiLinkShapeLink() == SHAPE_LINK_OK);
+}
+
+static int freeCount = 0;
+static void freeIt(void) { freeCount++; }
+static VIBRATION_INPUT vin;
+static VIBRATION_STATE vib(uint32_t ms) { VIBRATION_STATE s = vibrationState(); while (ms--) { now++; wifiLinkTick(); vin.now = now; s = vibrationStep(&vin); } return s; }
+static VIBRATION_STATE vibSaying(int seconds, const char * line) { while (seconds--) { vib(1000); say(line); } return vib(1); }
+static void vibRunning(void)
+{
+  vibrationClose(); contact(); vin = (VIBRATION_INPUT){.queueEmpty = true}; freeCount = 0; vibrationOpen(freeIt); vib(1); say("SHAPE IDLE - 0 0 0 -"); CHECK(vib(1) == VIBRATION_ASK);
+  vibrationStart(); vib(5); CHECK(vibrationState() == VIBRATION_STARTING); say("SHAPE HOMING X 0 0 0 -"); CHECK(vib(1) == VIBRATION_RUNNING && vibrationIsBusy()); sent[0] = 0;
+}
+static VIBRATION_END vibEnd(void) { CHECK(vibrationState() == VIBRATION_ENDED && !vibrationIsBusy()); return vibrationEnd()->end; }
+
+static void testVibrationRules(void)
+{
+  vibRunning(); vibSaying(100, "SHAPE SHAKING X 40 0 0 -"); vib(1000); say("SHAPE DONE - 100 451 382 -"); vib(1); CHECK(vibEnd() == VIBRATION_END_DONE && vibrationEnd()->x == 451);
+  vib(1000); say("SHAPE IDLE - 0 1 2 -"); vib(1); CHECK(vibEnd() == VIBRATION_END_DONE && vibrationEnd()->x == 451 && freeCount == 0);  // the result stays
+  vibrationStart(); CHECK(vibrationState() == VIBRATION_ENDED); vibrationAgain(); CHECK(vibrationState() == VIBRATION_ASK);
+  vibRunning(); say("SHAPE FAILED - 0 0 0 LOST"); vib(1); CHECK(vibEnd() == VIBRATION_END_FAILED && vibrationEnd()->code == SHAPE_CODE_LOST && freeCount == 0);
+
+  // it does not begin
+  vibRunning(); say("SHAPE STOPPED - 0 0 0 -"); vib(1); vibrationAgain(); vibrationStart(); vib(2000); say("SHAPE IDLE - 0 0 0 -"); CHECK(vibSaying(7, "SHAPE IDLE - 0 0 0 -") == VIBRATION_STARTING); vibSaying(3, "SHAPE IDLE - 0 0 0 -"); CHECK(vibEnd() == VIBRATION_END_NOSTART);
+
+  // OctoPrint was too slow to confirm the start: STOP goes out to be sure, and if it runs all the same the page has its Stop button again
+  vibRunning(); say("SHAPE STOPPED - 0 0 0 -"); vib(1); vibrationAgain(); vibrationStart(); vib(2000); say("SHAPE STOPPED - 0 0 0 -"); vib(5); say("SHAPE NONE - 0 0 0 NOOCTO"); vib(2); CHECK(vibEnd() == VIBRATION_END_FAILED && was("SHAPE STOP") && freeCount == 1);
+  vib(500); say("SHAPE FAILED - 0 0 0 PRINTER"); vib(1500); CHECK(vibrationState() == VIBRATION_ENDED); say("SHAPE SHAKING X 10 0 0 -"); CHECK(vib(1) == VIBRATION_RUNNING);
+
+  // the Pi is silent: with Stop, and without
+  vibRunning(); vib(1500); vibrationStop(); vib(1); CHECK(vibrationState() == VIBRATION_STOPPING && was("SHAPE STOP") && freeCount == 0); vib(3000); CHECK(freeCount == 0); vin.queueEmpty = false; vib(2000); CHECK(freeCount == 1); vib(20000); CHECK(vibrationState() == VIBRATION_STOPPING);
+  vin.queueEmpty = true; vib(1); CHECK(vibEnd() == VIBRATION_END_STOPPED && freeCount == 1);
+  vibRunning(); vib(VIBRATION_SILENT_MS - 2000); CHECK(vibrationState() == VIBRATION_RUNNING && vibrationInDoubt() && freeCount == 0); vib(3000); CHECK(vibEnd() == VIBRATION_END_SILENT && freeCount == 1 && was("SHAPE STOP"));
+
+  // it answers, but the test does not end
+  vibRunning(); vibrationStop(); vibSaying(60, "SHAPE HOMING X 1 0 0 -"); CHECK(vibrationState() == VIBRATION_STOPPING && freeCount == 0); vibSaying(35, "SHAPE HOMING X 1 0 0 -"); CHECK(vibEnd() == VIBRATION_END_STOPPED && freeCount == 1);
+  // it was done just before Stop arrived
+  vibRunning(); vibrationStop(); vib(1); say("SHAPE DONE - 100 451 382 -"); vib(1); CHECK(vibEnd() == VIBRATION_END_DONE);
+
+  // Stop during the last part: only without an answer it is not clear what the printer has now
+  vibRunning(); vibSaying(1, "SHAPE THINKING Y 90 0 0 -"); vibrationStop(); vib(1); say("SHAPE STOPPED - 0 0 0 -"); vib(1); CHECK(vibEnd() == VIBRATION_END_STOPPED && !vibrationEnd()->late);
+  vibRunning(); vibSaying(1, "SHAPE SAVING - 95 0 0 -"); vibrationStop(); vib(9000); CHECK(vibEnd() == VIBRATION_END_STOPPED && vibrationEnd()->late);
+
+  // restart of the Pi, or only a slow OctoPrint
+  vibRunning(); vibSaying(15, "SHAPE NONE - 0 0 0 NOOCTO"); CHECK(vibrationState() == VIBRATION_RUNNING && vibrationInDoubt()); vibSaying(1, "SHAPE THINKING X 40 0 0 -"); CHECK(vibrationState() == VIBRATION_RUNNING && !vibrationInDoubt() && freeCount == 0);
+  vibSaying(22, "SHAPE IDLE - 0 0 0 -"); CHECK(vibEnd() == VIBRATION_END_INTERRUPTED && freeCount == 1);
+  // OctoPrint does not answer for a long time: STOP is repeated until it is back
+  vibRunning(); vibSaying(22, "SHAPE NONE - 0 0 0 NOOCTO"); CHECK(vibEnd() == VIBRATION_END_INTERRUPTED && freeCount == 1); vibSaying(10, "SHAPE NONE - 0 0 0 NOOCTO"); CHECK(count("STOP") >= 4 && wifiLinkShapeStopping()); say("SHAPE STOPPED - 0 0 0 -"); CHECK(!wifiLinkShapeStopping());
+  // Stop while OctoPrint does not know it
+  vibRunning(); vibSaying(2, "SHAPE NONE - 0 0 0 NOOCTO"); vibrationStop(); vibSaying(7, "SHAPE NONE - 0 0 0 NOOCTO"); CHECK(vibEnd() == VIBRATION_END_STOPPED && freeCount == 1 && count("STOP") >= 2);
+
+  // a print begins
+  vibRunning(); vin.printing = true; vib(1); CHECK(vibrationState() == VIBRATION_CLOSED && was("SHAPE STOP") && freeCount == 0);
+  // page opened while a test runs that was started somewhere else
+  vibrationClose(); contact(); vin.printing = false; vibrationOpen(freeIt); vib(1); say("SHAPE SHAKING Y 60 0 0 -"); CHECK(vib(1) == VIBRATION_RUNNING); vibrationClose(); CHECK(was("SHAPE STOP"));
+}
+
 int main(void)
 {
-  testExamples(); testStart(); testBadLines(); testLongLines(); testRandom(); testScan(); testJoin(); testPassword(); testBusy(); testTurnOff();
-  printf("protocol and turn-off rules: %d checks, %d failed\n", checks, fails);
+  testExamples(); testStart(); testBadLines(); testLongLines(); testRandom(); testScan(); testJoin(); testPassword(); testBusy(); testTurnOff(); testShapeLine(); testShapeLink(); testVibrationRules();
+  printf("protocol, turn-off and vibration rules: %d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

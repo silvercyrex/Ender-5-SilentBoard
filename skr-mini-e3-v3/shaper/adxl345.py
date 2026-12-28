@@ -11,6 +11,8 @@ samples after it.
 """
 
 import ctypes
+import gc
+import os
 import struct
 from array import array
 
@@ -36,8 +38,22 @@ OTHER_CHIPS = {
 }
 
 
+def hurry(on):
+    """Ask Linux to serve us before other programs while we record. Needs root or systemd's LimitRTPRIO.
+    Goes on without it."""
+    (gc.disable if on else gc.enable)()
+    try:
+        os.sched_setscheduler(0, os.SCHED_FIFO if on else os.SCHED_OTHER, os.sched_param(5 if on else 0))
+    except (AttributeError, OSError):
+        pass
+
+
 class SensorError(Exception):
     """The sensor cannot be used. The text says what to check."""
+
+
+class NoisyError(SensorError):
+    """The sensor works, but it is not quiet although nothing moves."""
 
 
 class SpiDevice:
@@ -49,9 +65,7 @@ class SpiDevice:
 
     def __init__(self, path, speed):
         import fcntl
-        import os
         self._ioctl = fcntl.ioctl
-        self._os = os
         self.speed = speed
         self._ready = {}
         try:
@@ -89,7 +103,7 @@ class SpiDevice:
         return rx.raw
 
     def close(self):
-        self._os.close(self._fd)
+        os.close(self._fd)
 
 
 class Adxl345:
@@ -171,6 +185,18 @@ class Recording:
         self.overruns = 0
         self._last_new = self.clock.now()
         self._last_poll = None
+
+    def keep(self, count):
+        """Forget the oldest samples, but keep at least this many. For a long wait."""
+        first = 0
+        while first < len(self._polls) and self.count - self._polls[first][1] >= count:
+            first += 1
+        if first:
+            gone = self._polls[first - 1][1]
+            del self._data[:first]
+            self._polls = [(when, index - gone, gap and i > 0)
+                           for i, (when, index, gap) in enumerate(self._polls[first:])]
+            self.count -= gone
 
     def add(self, before, after, count, overrun, data):
         if count:
@@ -275,7 +301,7 @@ class Samples:
         return None
 
 
-def check_still(samples):
+def check_still(samples, loudest=0.15):
     """Self-test with the printer standing still. Return (gravity in g, noise in g)."""
     problem = samples.problem()
     if problem:
@@ -290,8 +316,8 @@ def check_still(samples):
     noise = max(spread)
     if noise == 0.0:
         raise SensorError("the sensor repeats the same value. Disconnect its 3.3 V for a moment and try again.")
-    if noise > 0.15:
-        raise SensorError("the sensor shakes or is noisy while the printer stands still (%.2f g). "
+    if noise > loudest:
+        raise NoisyError("the sensor shakes or is noisy while the printer stands still (%.2f g). "
                           "Is something running or is a wire loose?" % noise)
     if not 0.7 < gravity < 1.3:     # the chip may be off by up to 0.25 g
         raise SensorError("the sensor measures %.2f g while standing still, but it must be about 1 g. "

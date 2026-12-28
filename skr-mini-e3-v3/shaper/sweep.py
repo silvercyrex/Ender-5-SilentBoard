@@ -59,11 +59,11 @@ class Sweep:
     self.time[k]    end of block k, in seconds
     self.cycle[k]   phase at that moment, in turns, counted without wrapping
     self.freq[k]    frequency in block k, in Hz
-    self.move[k]    steps in block k, with sign (only with keep_steps=True)
+    self.place[k]   where the motor should be after block k, in steps
     """
 
     def __init__(self, accel=60.0, correction=2, start=15.0, end=120.0, octave=30.0,
-                 steps_per_mm=80.0, keep_steps=False):
+                 steps_per_mm=80.0):
         self.accel, self.correction = accel, correction
         self.start, self.end, self.octave = start, end, octave
         self.steps_per_mm = steps_per_mm
@@ -73,8 +73,7 @@ class Sweep:
         freq, last = f2fp(f32(start)), f2fp(f32(end))
         half = 1 << (FP_Q - 1)
 
-        self.time, self.cycle, self.freq = array("d"), array("d"), array("d")
-        self.move = array("h") if keep_steps else None
+        self.time, self.cycle, self.freq, self.place = array("d"), array("d"), array("d"), array("d")
         lengths = [block_ticks(n) for n in range(64)]
         ticks, phase, turns = 0, 0, 0
         position, remainder = 0.0, 0.0
@@ -98,13 +97,24 @@ class Sweep:
             self.time.append(ticks / TIMER_RATE)
             self.cycle.append(turns + phase / TAU_FP)
             self.freq.append(freq / 65536.0)
-            if keep_steps:
-                self.move.append(steps)
+            self.place.append(position * steps_per_mm)
         self.duration = self.time[-1]
 
     def command(self, axis):
         return "M495 %s A%g C%d F%g T%g O%g S" % (
             axis, self.accel, self.correction, self.start, self.end, self.octave)
+
+    def steps(self, rest=0.0):
+        """The whole steps in each block, with sign.
+
+        rest: part of a step (0 to 1) that was left over from the test before. Marlin forgets it only when it is
+        switched off, so only the first test after that starts with 0.
+        """
+        last = 0
+        for place in self.place:
+            now = math.floor(place + rest)
+            yield now - last
+            last = now
 
     def frequency_at(self, seconds):
         """The driven frequency at a time after the start."""

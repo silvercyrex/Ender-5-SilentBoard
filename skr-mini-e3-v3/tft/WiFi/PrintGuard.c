@@ -5,6 +5,10 @@ static uint32_t tempTime = 0;
 static bool tempKnown = false;
 
 static bool stopping = false;
+static bool parkPending = false;     // a forced stop waits for the answer to M496
+static uint32_t parkTime = 0;
+static bool shaken = false;          // a vibration check has moved X and Y behind Marlin's back
+static float shakenE = 0;            // position of the filament at that time
 
 static int16_t ownNozzle = -1;       // last targets the own print has sent, -1: none yet
 static int16_t ownBed = -1;
@@ -80,12 +84,14 @@ void printGuardForceStop(void)
 
   if (remote)
   {
+    parkPending = true;
+    parkTime = OS_GetTimeMs();
     mustStoreCmd("M118 P2 A1 action:cancel\n");  // OctoPrint stops on this even without its plugin
     mustStoreCmd("M104 S0\n");
     mustStoreCmd("M140 S0\n");
     mustStoreCmd("M107\n");
-    mustStoreCmd("G27 P2\n");                    // lift and park. Marlin refuses this if it is not homed
     mustStoreCmd("M84 S%d\n", NORMAL_MOTOR_SEC);  // OctoPrint's start script has set a long time
+    mustStoreCmd("M496\n");                      // it may have died in the middle of a vibration check, see below
   }
 
   if (remote && !printerBusy)
@@ -96,6 +102,42 @@ void printGuardForceStop(void)
   {
     popupReminder(DIALOG_TYPE_ALERT, "Print stopped", "Print stopped. The printer\nstill finishes its last step.");
   }
+}
+
+// The vibration test has moved X and Y and set their direction pins behind Marlin's back. Marlin writes these pins again
+// only when a move goes another way than the last one before the test, so go a little to and fro. Else the first moves by
+// hand could go the wrong way, up to the frame: Marlin does not ask for homing before a move, only before parking (G27).
+// That is what M84 is for. G4: a move that comes right behind M496 could get lost
+void printGuardFreeHead(void)
+{
+  mustStoreCmd("G4 P100\n");
+  mustStoreCmd("G91\n");
+  mustStoreCmd("G1 X0.4 Y0.4 F600\n");
+  mustStoreCmd("G1 X-0.4 Y-0.4 F600\n");
+  mustStoreCmd("G90\n");
+  mustStoreCmd("M84 X Y\n");
+}
+
+void printGuardStopAnswer(bool shaking)
+{
+  bool wanted = parkPending && OS_GetTimeMs() - parkTime < PARK_WAIT_MS;
+
+  parkPending = false;
+
+  if (!wanted) return;
+
+  if (shaking || shaken)
+    printGuardFreeHead();
+  else
+    mustStoreCmd("G27 P2\n");  // lift and park. Marlin refuses this if it is not homed
+
+  shaken = false;
+}
+
+void printGuardCheckSeen(void)
+{
+  shaken = true;
+  shakenE = coordinateGetAxisActual(E_AXIS);
 }
 
 bool printGuardForeignEnd(void)
@@ -298,6 +340,9 @@ void printGuardPositionSeen(void)
     if (pos != lastPos[i]) moved = true;
     lastPos[i] = pos;
   }
+
+  if (ABS(coordinateGetAxisActual(E_AXIS) - shakenE) > 1)  // it prints, so it has homed after the check
+    shaken = false;
 
   bool heating = heatGetCurrentTemp(NOZZLE0) < heatGetTargetTemp(NOZZLE0) - 10 || heatGetCurrentTemp(BED) < heatGetTargetTemp(BED) - 5;
 

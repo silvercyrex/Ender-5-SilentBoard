@@ -10,7 +10,8 @@
 
 SIM_MARLIN marlin;
 SIM_PI pi;
-bool octoAlive = true, octoPrinting = false, octoOnline = true;
+bool octoAlive = true, octoPrinting = false, octoOnline = true, octoPaused = false;
+int octoCheck = 0; static uint32_t octoCheckAt = 0;
 
 typedef struct { char line[128]; int port; } JOB;
 static JOB queue[64]; static int qCount = 0;
@@ -20,7 +21,7 @@ static bool busy, waitNozzle, waitBed; static uint32_t busyUntil, lastBusyMsg, l
 static int tempReport, posReport; static uint32_t lastTemp, lastPos;
 static double feed = 1500;
 static char octoLines[40][64]; static int octoLineCount = 0, octoLine = 0;
-static int octoStep = 0; int octoFeed = 6000; static uint32_t octoCancelAt = 0;
+static int octoStep = 0; int octoFeed = 6000; static uint32_t octoCancelAt = 0; static bool octoCancelling = false;
 
 static void tft(const char * s) { portRaw(0, s, strlen(s)); }
 const char * marlinLog(void) { return mlog; }
@@ -30,6 +31,8 @@ void usbLogClear(void) { ulog[0] = 0; }
 int marlinHostBacklog(void) { int n = 0; for (int i = 0; i < qCount; i++) n += queue[i].port == 2; return n; }
 int marlinCount(const char * t) { int n = 0; for (const char * p = mlog; (p = strstr(p, t)); p++) n++; return n; }
 bool marlinSaw(const char * t) { return marlinCount(t) > 0; }
+
+bool marlinShakes(void) { return NOW >= marlin.shakeStart && NOW < marlin.shakeEnd; }
 
 void marlinReset(void)
 {
@@ -52,13 +55,31 @@ void octoStart(const char * const * lines, int count)
   octoPrinting = true;
 }
 
+static int shapeStep = -1;
+static void shapeEnd(const char * word, const char * code);
+
+static void hostFreesHead(void)  // as OctoPrint's plugin does it, see TURN_BACK in its check.py
+{
+  static const char * const lines[] = {"M496", "G4 P100", "G91", "G1 X0.4 Y0.4 F600", "G1 X-0.4 Y-0.4 F600", "G90", "M83", "M84 X Y"};
+  for (int i = 0; i < 8; i++) marlinFromHost(lines[i]);
+}
+
+static void octoEndCheck(void)  // as its plugin must do it
+{
+  if (octoCheck) hostFreesHead();
+  octoCheck = 0;
+}
+
 static void toUsb(const char * s)
 {
   strcat(ulog, s);
   if (!octoAlive || !octoOnline) return;
+  if (!strcmp(s, "vibration-check stop\n") && shapeStep >= 0) { hostFreesHead(); shapeEnd("STOPPED", "-"); }
   if (strstr(s, "//action:disconnect")) { octoOnline = octoPrinting = false; octoLineCount = 0; }  // no cancel script
   if (strstr(s, "//action:notification remote cancel") || strstr(s, "//action:cancel"))
-    if (octoPrinting) { octoPrinting = false; octoLineCount = 0; octoCancelAt = NOW + 200; }
+    if (octoPrinting) { octoEndCheck(); octoPrinting = octoPaused = false; octoLineCount = 0; octoCancelAt = NOW + 200; octoCancelling = true; }
+  if (octoPrinting && strstr(s, "//action:notification remote pause")) { octoEndCheck(); octoPaused = true; marlinFromHost("M118 P1 A1 action:pause"); }
+  if (octoPrinting && strstr(s, "//action:notification remote resume")) { octoPaused = false; marlinFromHost("M118 P1 A1 action:resume"); }
 }
 
 static void addJob(const char * line, int port)
@@ -93,6 +114,21 @@ static void run(JOB * j)
   const char * l = j->line; char s[256]; int n = atoi(l + 1);
   bool okSent = false;
   if (j->port == 1) sprintf(mlog + strlen(mlog), "%u %.0f %s\n", NOW, marlin.nozzle, l);
+  if (*l == 'G' && n == 27 && marlin.homed && marlin.shaken) { printf("FAIL parking without homing after M495: %s\n", l); }
+  if (*l == 'G' && n == 28) { marlin.turned = marlin.shaken = false; marlin.last[0] = marlin.last[1] = true; }
+  if (*l == 'G' && n == 4) marlin.justAborted = false;
+  if (*l == 'G' && n <= 1 && (has(l, 'X') || has(l, 'Y')) && !marlin.justAborted)
+  {
+    bool way[2]; float far = 0;
+    for (int i = 0; i < 2; i++)
+    {
+      float by = !has(l, "XY"[i]) ? 0 : val(l, "XY"[i], 0) - (marlin.relative ? 0 : marlin.pos[i]);
+      way[i] = by > 0; far = fmaxf(far, fabsf(by));
+    }
+    if (way[0] != marlin.last[0] || way[1] != marlin.last[1]) marlin.turned = false;
+    marlin.last[0] = way[0]; marlin.last[1] = way[1];
+    if (marlin.turned && far > 0.5f) { printf("FAIL this move may go the wrong way: %s\n", l); }
+  }
 
   if (*l == 'G' && n <= 1)
   {
@@ -125,7 +161,19 @@ static void run(JOB * j)
   {
     case 82: marlin.relativeE = false; break;
     case 83: marlin.relativeE = true; break;
-    case 84: if (has(l, 'S')) marlin.motorTimeout = val(l, 'S', 0); if (has(l, 'X')) marlin.motorsOff = true; break;
+    case 495:  // homes, says "ok" and shakes in the background
+      if (!has(l, 'S')) break;
+      marlin.tests++;
+      marlin.homed = true; marlin.pos[0] = 128; marlin.pos[1] = 115; marlin.pos[2] = 10; marlin.turned = marlin.shaken = true;
+      marlin.last[0] = marlin.last[1] = false;  // from the probe's place to the middle
+      busyUntil = marlin.shakeStart = NOW + 20000; marlin.shakeEnd = marlin.shakeStart + (strstr(l, "T120") ? 90000 : 15000);
+      break;
+    case 496:
+      if (marlinShakes()) { marlin.aborted++; marlin.justAborted = true; }
+      if (j->port == 1) tft(marlinShakes() ? "Resonance Test aborted.\n" : "No active Resonance Test to abort.\n");
+      marlin.shakeEnd = 0;
+      break;
+    case 84: if (has(l, 'X')) marlin.homed = false; if (has(l, 'S')) marlin.motorTimeout = val(l, 'S', 0); if (has(l, 'X')) marlin.motorsOff = true; break;
     case 106: marlin.fan = val(l, 'S', 255); break;
     case 107: marlin.fan = 0; break;
     case 104: marlin.nozzleTarget = val(l, 'S', 0); break;
@@ -178,15 +226,30 @@ void marlinTick(void)
   if (tempReport && NOW - lastTemp >= (uint32_t) tempReport * 1000) { lastTemp = NOW; tempLine(s, ""); tft(s); }
   if (posReport && NOW - lastPos >= (uint32_t) posReport * 1000) { lastPos = NOW; posLine(s); tft(s); }
 
+  if (octoCancelling && !octoCancelAt && octoLine >= octoLineCount && marlinHostBacklog() == 0) octoCancelling = false;
   if (octoCancelAt && NOW >= octoCancelAt)
   {
     static const char * const cancel[] = {"M118 P0 A1 action:cancel", "M104 S0", "M140 S0", "M83", "G1 E-2 F1800", "G27 P2", "M107", "M84 S120", "M84 X Y E"};  // plugin, afterPrintCancelled
     octoCancelAt = 0;
     octoScript(cancel, 9);
   }
-  if (octoAlive && octoOnline && octoLine < octoLineCount)
+  if (octoAlive && octoOnline && octoCheck && NOW >= octoCheckAt)
   {
-    if (marlinHostBacklog() == 0) marlinFromHost(octoLines[octoLine++]);
+    static const char * const axis[] = {"X", "Y"};
+    if (octoCheck < 2) { sprintf(s, "M495 %s A60 C2 F30 T60 O20 S", axis[octoCheck++]); marlinFromHost(s); octoCheckAt = NOW + 36000; }
+    else { marlinFromHost("M118 P1 A1 action:notification Vibration check: values are good"); octoCheck = 0; }
+  }
+  if (octoCheck || octoPaused)
+  {
+  }
+  else if (octoAlive && octoOnline && octoLine < octoLineCount)
+  {
+    if (marlinHostBacklog() == 0 && !strcmp(octoLines[octoLine], "M118 vibration-check quick"))  // the plugin takes this line out and holds the print
+    {
+      octoLine++; octoCheck = 1; octoCheckAt = NOW + 36000;
+      marlinFromHost("M118 P1 A1 action:notification Vibration check, about 1 minute"); marlinFromHost("M495 X A60 C2 F30 T60 O20 S");
+    }
+    else if (marlinHostBacklog() == 0) marlinFromHost(octoLines[octoLine++]);
   }
   else if (octoAlive && octoOnline && octoPrinting && marlinHostBacklog() < 3)
   {
@@ -208,6 +271,7 @@ void marlinTick(void)
     if (NOW - lastBusyMsg >= 2000) { lastBusyMsg = NOW; tft("echo:busy: processing\n"); }
     return;
   }
+  if (qCount && marlinShakes() && queue[0].line[0] == 'G' && atoi(queue[0].line + 1) <= 29) return;  // moves wait for the end of the test
   if (qCount) { JOB j = queue[0]; memmove(queue, queue + 1, --qCount * sizeof(JOB)); run(&j); }
 }
 
@@ -216,7 +280,7 @@ void marlinTick(void)
 //
 
 typedef struct { uint32_t at; char text[128]; } ANSWER;
-bool piNoise = false;  // damages the next line from the Pi
+int piNoise = 0;  // damages so many lines from the Pi
 static ANSWER answers[64]; static int aCount; static uint32_t joinEnd = 0;
 
 static void later(uint32_t ms, const char * text) { answers[aCount].at = NOW + ms; strcpy(answers[aCount++].text, text); }
@@ -238,6 +302,64 @@ static void stateAnswer(uint32_t ms)
   if (!strcmp(pi.state, "OK")) { later(ms + 5, "SSID 486F6D65204E6574"); later(ms + 10, "IP 192.168.178.23"); later(ms + 15, "NAME ender5.local"); }
 }
 
+// the vibration test, as OctoPrint's plugin does it
+SIM_SHAPE shape;
+int piDeaf = 0;
+bool piCut = false;
+static const struct { const char * state; char axis; int ms, percent; const char * gcode; } steps[] = {
+  {"HOMING", 'X', 21000, 0, "M495 X A60 C2 F15 T120 O30 S"}, {"SHAKING", 'X', 90000, 6, NULL}, {"THINKING", 'X', 20000, 40, NULL},
+  {"HOMING", 'Y', 21000, 48, "M495 Y A60 C2 F15 T120 O30 S"}, {"SHAKING", 'Y', 90000, 54, NULL}, {"THINKING", 'Y', 20000, 88, NULL},
+  {"HOMING", '-', 6000, 95, "G28 X Y"}, {"SAVING", '-', 5000, 98, "M500"}};
+static const char * shapeWord = "IDLE", * shapeCode = "-"; static uint32_t shapeAt = 0, shapeIdleAt = 0;
+const char * piShapeState(void) { return shapeWord; }
+
+static void shapeEnd(const char * word, const char * code) { shapeStep = -1; shapeWord = word; shapeCode = code; shapeIdleAt = NOW + 60000; }
+static void shapeTo(int step) { shapeStep = step; shapeAt = NOW; shapeWord = steps[step].state; if (steps[step].gcode) marlinFromHost(steps[step].gcode); }
+void piRestart(void) { pi.alive = false; aCount = 0; shapeStep = -1; shapeWord = "IDLE"; shapeCode = "-"; }
+
+static void shapeTick(void)
+{
+  if (shapeStep < 0 || !pi.alive || NOW - shapeAt < (uint32_t) steps[shapeStep].ms) return;
+  if (shape.end && shapeStep == 5) { marlinFromHost("G28 X Y"); shapeEnd("FAILED", shape.end); }
+  else if (octoPrinting) { hostFreesHead(); shapeEnd("STOPPED", "-"); }  // the real plugin sees this at once, but the screen must not rely on it
+  else if (shapeStep < 7) shapeTo(shapeStep + 1);
+  else { shape.x = 451; shape.y = 382; shapeEnd("DONE", shape.notSimple ? "NOQUICK" : "-"); }
+}
+
+static void shapeAnswer(void)
+{
+  char s[100]; int percent = 0; char axis = '-';
+  if (shape.none) { sprintf(s, "SHAPE NONE - 0 %d %d %s", shape.x, shape.y, shape.none); later(150, s); return; }
+  if (shapeStep < 0 && NOW > shapeIdleAt) { shapeWord = "IDLE"; shapeCode = "-"; }
+  if (shapeStep >= 0)
+  {
+    int next = shapeStep < 7 ? steps[shapeStep + 1].percent : 100;
+    percent = steps[shapeStep].percent + (next - steps[shapeStep].percent) * (int) (NOW - shapeAt) / steps[shapeStep].ms; axis = steps[shapeStep].axis;
+    if (percent > 100) percent = 100;
+  }
+  sprintf(s, "SHAPE %s %c %d %d %d %s", shapeWord, axis, percent, shape.x, shape.y, shapeCode); later(150, s);
+}
+
+static void shapeCommand(const char * l)
+{
+  if (shape.old) return;
+  if (!strcmp(l, "SHAPE")) { shapeAnswer(); return; }
+  if (!strcmp(l, "SHAPE STOP"))
+  {
+    shape.stops++;
+    if (shapeStep >= 0) { hostFreesHead(); shapeEnd("STOPPED", "-"); }
+    shapeAnswer(); return;
+  }
+  shape.starts++;
+  if (shape.lazy) shapeAnswer();
+  if (shapeStep >= 0) {}
+  else if (shape.refuse) shapeEnd("FAILED", shape.refuse);
+  else if (octoPrinting || octoCancelling) shapeEnd("FAILED", "PRINTING");
+  else if (marlin.nozzle > 50 || marlin.nozzleTarget > 0 || marlin.bedTarget > 0) shapeEnd("FAILED", "HOT");
+  else shapeTo(0);
+  if (!shape.lazy) shapeAnswer();
+}
+
 void piByte(char c)
 {
   if (c != '\n') { if (rxLen[1] < 255) rx[1][rxLen[1]++] = c; return; }
@@ -248,8 +370,11 @@ void piByte(char c)
   sprintf(sum, "*%02X", x);
   if (strncmp(l, "@W ", 3) || strcmp(l + len - 3, sum)) { printf("FAIL bad line to the Pi: %s\n", l); exit(1); }
   if (!pi.alive) return;
+  if (piCut) return;
+  if (piDeaf > 0) { piDeaf--; return; }
   l += 3; l[len - 6] = 0;
 
+  if (!strncmp(l, "SHAPE", 5)) { shapeCommand(l); return; }
   if (!strcmp(l, "HELLO 1")) later(50, "HELLO 1 PI");
   else if (!strcmp(l, "STATUS")) stateAnswer(50);
   else if (!strcmp(l, "SCAN"))
@@ -273,13 +398,14 @@ void piByte(char c)
 
 void piTick(void)
 {
+  shapeTick();
   for (int i = 0; i < aCount; i++)
     if (NOW >= answers[i].at)
     {
       char t[128]; strcpy(t, answers[i].text);
       memmove(answers + i, answers + i + 1, (--aCount - i) * sizeof(ANSWER));
-      if (pi.alive && piNoise) { piNoise = false; piRaw("x", 1); }
-      if (pi.alive) piSend(t);
+      if (pi.alive && piNoise > 0) { piNoise--; piRaw("x", 1); }
+      if (pi.alive && !piCut) piSend(t);
       if (!strcmp(t, "STATE BYE")) pi.alive = false;
       i--;
     }

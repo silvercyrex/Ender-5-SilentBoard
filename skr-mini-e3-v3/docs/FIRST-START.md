@@ -113,7 +113,9 @@ M500
 
 ## 8. Safety tests, before anyone else uses it
 
-First connect the Pi: section 7 of [WIRING.md](WIRING.md) and steps 8 to 11 of [../pi/README.md](../pi/README.md).
+First connect the Pi and the vibration sensor: sections 7 and 8 of [WIRING.md](WIRING.md), with steps 8 to 11 of
+[../pi/README.md](../pi/README.md). They end with the first **full vibration calibration**, started on the screen: *Menu >
+Settings > Machine > Vibration*.
 
 | Do | Must happen |
 | --- | --- |
@@ -123,7 +125,12 @@ First connect the Pi: section 7 of [WIRING.md](WIRING.md) and steps 8 to 11 of [
 | **Turn off** with a hot nozzle | It waits until the nozzle is cool |
 | Print from the USB stick, then send a print from OrcaSlicer | The second one does not start, the first goes on |
 
-Then print the calibration cube, and stay with it.
+Then print the calibration cube with **Quick vibration check** ticked in OrcaSlicer, and stay with it. The screen should say
+"Vibrations: all good". If the calibration has ended with a note that the short check will often be unsure, "Vibrations: not sure, no
+change" is normal too.
 
-Next: measure the ringing with [../shaper/README.md](../shaper/README.md), then do steps 12 and 13 of
-[../pi/README.md](../pi/README.md).
+After any later change at the head, the belts or the sensor, do the full calibration again. If it does not work, or if you
+want to see the curves, use the program in [../shaper/README.md](../shaper/README.md), and the calibration on the screen
+once more after it.
+
+Next: steps 12 and 13 of [../pi/README.md](../pi/README.md).

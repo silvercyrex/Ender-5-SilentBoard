@@ -144,10 +144,11 @@ uint8_t SD_CD_Inserted(void) { return 0; }
 
 void simRun(uint32_t ms) { runUntil = os_counter.ms + ms; SwitchToFiber(fwFiber); }
 
-void simTouch(int x, int y)
+void simPress(int x, int y, int ms, int pause)
 {
-  touchX = x; touchY = y; touching = true; simRun(120); touching = false; simRun(400);
+  touchX = x; touchY = y; touching = true; simRun(ms); touching = false; simRun(pause);
 }
+void simTouch(int x, int y) { simPress(x, y, 120, 400); }
 
 void simKey(int icon) { simTouch(60 + icon % 4 * 120, 100 + icon / 4 * 130); }
 

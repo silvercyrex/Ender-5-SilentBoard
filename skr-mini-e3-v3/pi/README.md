@@ -8,13 +8,15 @@ What the Pi does:
 - **OctoPrint** receives files from OrcaSlicer and prints them over USB.
 - **printer-wifi**, our small service, answers the touch screen over three wires. It joins Wi-Fi
   networks, keeps OctoPrint quiet while the screen prints from a USB stick, and shuts the Pi down.
+- **Vibration check**, our OctoPrint plugin, measures with a sensor on the print head how much the head swings. A
+  short check before a print, or a full calibration from the touch screen. See [Vibration check](#vibration-check).
 
 > **Not tested on a real Pi yet.** The logic was tested on a PC with stand-ins. Do every test in
 > step 11 before you hand the printer over. See [What is not confirmed](#what-is-not-confirmed).
 
 ## You need
 
-- Raspberry Pi 3 Model A+. It has 512 MB of memory, so install only the one OctoPrint plugin named below.
+- Raspberry Pi 3 Model A+. It has 512 MB of memory, so install only the OctoPrint plugins named below.
 - A USB **data** cable from the Pi's USB port (type A) to the printer board (Micro-B). A charging cable
   does not work. The Pi has only this one USB port, and the printer needs it.
 - Two good microSD cards of the same size, 16 GB or larger. The second one is the spare.
@@ -47,13 +49,21 @@ ssh pi@ender5.local
 
 If the name is not found, look up the Pi's address in your router.
 
-### 3. Copy this folder to the Pi
+### 3. Copy the folders to the Pi
 
 On your PC, in the folder `skr-mini-e3-v3`:
 
 ```
+ssh pi@ender5.local rm -rf printer-pi
 scp -r pi pi@ender5.local:printer-pi
+scp -r shaper pi@ender5.local:printer-pi
 ```
+
+The first line removes an older copy. Without it, `scp` puts the new folder *into* the old one, and the old program would be
+installed again.
+
+`shaper` belongs to the vibration check. Without the sensor on the print head you can leave it out. Then add
+`--no-vibration` to both commands in step 8.
 
 ### 4. First OctoPrint setup
 
@@ -105,6 +115,9 @@ It changes this:
 | `wifi.nmconnection` on the boot partition | OctoPi would bring that network back at every start |
 | System and OctoPrint logs | Kept in RAM, less wear on the card |
 | `/opt/printer-wifi`, `/etc/printer-wifi` | Our service and the key |
+| SPI on, OctoPrint's user in the group `spi` | The vibration sensor |
+| `/opt/printer-shaper`, `~/.octoprint/plugins/vibration_check` | The vibration check |
+| `octoprint.service.d/90-vibration-check.conf` | Lets the recording be served before other programs. Late reading loses samples |
 | OctoPrint | Start, pause, resume, stop and end scripts, a longer wait at pause, printer size, USB port, plugin port 1 |
 
 The installer looks for the printer under `/dev/serial/by-id`. That name starts with
@@ -126,16 +139,25 @@ sudo reboot
 ```
 
 After the restart, shut the Pi down with `sudo poweroff`, switch everything off and connect the three
-wires to the screen. Switch on again and run the installer once more. It ends with a self-test. No
+wires to the screen. Mount and connect the vibration sensor now too: section 8 of
+[../docs/WIRING.md](../docs/WIRING.md). Switch on again and run the installer once more. It ends with a self-test. No
 line may say `BAD`.
+
+Then test the sensor. Nothing moves:
+
+```
+sudo python3 /opt/printer-shaper/measure_shaping.py --check-sensor
+```
+
+What it should say is in step 4 of [../shaper/README.md](../shaper/README.md).
 
 ### 10. Set up OrcaSlicer
 
 Do this on every computer that will be used:
 
-- *File > Import > Import Configs*: choose `Ender 5 BLTouch - OrcaSlicer presets.zip` from the folder `orcaslicer` of
-  this project. As printer choose **Ender 5 BLTouch 0.4 nozzle**, not the built-in "Creality Ender-5". See
-  [../../orcaslicer/README.md](../../orcaslicer/README.md).
+- Steps 1 and 2 of [../orcaslicer/README.md](../orcaslicer/README.md): the box *Quick vibration check*, and the settings
+  from `Ender 5 Touch - OrcaSlicer presets.zip`. As printer choose **Ender 5 Touch 0.4 nozzle**. "Ender 5 BLTouch" is for the
+  old board and never does a vibration check.
 - Then open the connection settings of this printer:
 - Connection type *Octo/Klipper*
 - Address `http://ender5.local`. Use the name, not the number: the number changes with the network.
@@ -179,10 +201,24 @@ Stay at the printer. Use a small test part, and for test 3 a flat part of at lea
 12. Search the logs for the password you typed. Put a space before the command, so that it is not saved:
     ` sudo journalctl -b | grep -c 'the password'` must print `0`.
 
+With the sensor on the print head, also test the [vibration check](#vibration-check):
+
+13. **Full calibration** from the screen's menu (*Menu > Settings > Machine > Vibration*), with a cold printer. Watch the first homing with a hand near the power
+    switch. At the end the screen must show two frequencies. `M593` in OctoPrint's terminal must show the same ones.
+    Then look how well the measurement fits, see [How good is the calibration?](#how-good-is-the-calibration)
+14. Start it again and press **Stop** while it shakes. The shaking must end within a second or two. Then, before any homing,
+    move X and Y by 10 mm on the screen's *Move* page, with a hand near the power switch. The head must go the way that the
+    buttons say.
+15. Start it again, and send a print from OrcaSlicer while it shakes. The shaking must end, then the print must start
+    from its beginning.
+16. **Quick check**: print with the box ticked in OrcaSlicer. After the warm-up the head shakes twice, then the print
+    goes on with homing. Print again and press **Pause** while it shakes, then *Resume*. Print again and press **Stop**.
+17. Unplug the sensor (Pi switched off) and print with the box ticked. The print must start without the check.
+
 ### 12. Make the spare card, before any home Wi-Fi is saved
 
-1. Finish all other work first, also step 8 of [../docs/FIRST-START.md](../docs/FIRST-START.md) and the measurement in
-   [../shaper/README.md](../shaper/README.md). Both need the Pi on the network. After this step it is offline.
+1. Finish all other work first, also step 8 of [../docs/FIRST-START.md](../docs/FIRST-START.md) and the full vibration
+   calibration. The spare card then has its result too. After this step the Pi is offline.
 2. On the screen: *Menu > Wi-Fi > Forget*.
 3. On the screen: *Menu > Turn off*. Then switch off and take the card out.
 4. On your PC, copy the whole card to an image file and write that image to the second card.
@@ -201,6 +237,12 @@ matters to you. Delete the image file on your PC when you are done. It holds the
 4. If you can, tell the router to always give the Pi the same address.
 
 Do not forward OctoPrint to the internet.
+
+## Update
+
+When this project has changed: do step 3 and step 8 again. When nobody prints, restart OctoPrint once
+(`sudo systemctl restart octoprint`). The stored calibration and all settings stay. If the folder `tft` has changed too, also put
+the new firmware on the screen, see [../tft/README.md](../tft/README.md).
 
 ## If something goes wrong
 
@@ -243,6 +285,91 @@ start a print in the seconds before the next check. The service then stops that 
 
 **Turn off.** The Pi answers `BYE` only if OctoPrint is not printing and not paused. If OctoPrint does not
 run at all, that counts as not printing. If it runs but gives no clear answer in time, the answer is `BUSY`.
+
+### Vibration check
+
+First mount, connect and test the sensor (step 9 above). It stays on the print head.
+
+**Full calibration.** From the touch screen's menu. Only when nothing prints and nozzle and bed are cold. It homes and
+shakes X, then Y, about 7 minutes in all. Good values are set (`M593`) and saved (`M500`, which also saves all other changed
+settings). If anything is unclear, nothing is changed. Do it again after new belts, a new hotend or fan, or if the quick check
+often says "Unclear: do a full calibration".
+
+**Quick check.** OrcaSlicer writes the line `M118 vibration-check quick` into the file if its box is ticked. The plugin
+sees this line, holds the print and shakes each axis for about 17 seconds around its known frequency. With the
+homing before it this takes 2 to 3 minutes. Then the print goes on. The heaters stay as they are.
+
+| The screen says | Meaning |
+| --- | --- |
+| Vibrations: all good | Less than 3 % different. Nothing was changed |
+| Vibrations: adjusted X | A new value is used from this print on, but not saved. It ends when the printer is switched off, or when a later check finds the calibrated value again. Also shown if the printer had another value than the calibrated one, and the measurement says that the calibrated one is right |
+| Vibrations: adjusted X, Y unclear | The same for X. Y keeps its value |
+| Unclear: do a full calibration | Nothing was changed. The print uses the values from before the check |
+| Vibrations: not sure, no change | The same, but a new calibration would not help: the Pi was too busy, or this printer swings in a complicated way, see below |
+| No check: calibrate first | There was no full calibration yet |
+| No check: shaping is off | Somebody has set `M593 F0` |
+| Vibration check skipped | No sensor, or another problem. OctoPrint's log names it |
+
+A quick check never stops a print. Whatever goes wrong, the print goes on with the saved values. Only a lost connection to the
+printer ends it, as always.
+
+After `measure_shaping.py` from the folder `shaper`, also run a full calibration on the screen. The quick check compares with
+that one. If the printer has another value (more than 3 % away) and the head swings as in the calibration, the check goes back to
+the calibrated value. The same helps if a temporary value was saved by accident, for example with *Save* on the screen's Babystep page:
+`M500` always saves everything.
+
+#### How good is the calibration?
+
+The quick check compares the head with one simple spring. Friction or loose parts can make the real head swing in another way. The
+full calibration knows this. If the fit is worse than 5 %, the screen says *The short check before a print will often be unsure on
+this printer*. The new values are good all the same, and corners get cleaner. Only the tick in the slicer has little use then.
+
+After the first calibration, look at the numbers yourself:
+
+```
+sudo grep -o '"error": [0-9.]*' ~/.octoprint/data/vibration_check/baseline.json
+```
+
+There is one line per axis. In tests on a PC, a healthy printer below 0.03 never got an "unclear". Between 0.03 and 0.05 it was
+about 1 check of 13, between 0.05 and 0.08 about half, and above that nearly all. If it is more than 0.05, look for friction first: wheels too tight, a dirty
+rail, a cable that pulls. Then calibrate again.
+
+**How it finds the start of the shaking.** The listener must know when Marlin began. Marlin answers `ok` to `M495` at
+that moment, but OctoPrint also gets the `ok` of its temperature questions. The plugin waits for the text
+"Starting Resonance Test". After it Marlin homes and cannot answer anything else on this port, so the next `ok` is the right
+one. The time is taken in OctoPrint's reading thread, as the first thing after a line was read. It can only be late,
+never early: about 1 ms for USB, plus the time until Python gets to run. That should be below 20 ms, and maybe 50 to 100 ms if the Pi is
+very busy. **This was not measured on a Pi.** On a PC it
+was up to 16 ms, and up to 47 ms with three other busy threads in OctoPrint. The calculation finds such a delay in the data and takes it out: up to
+0.3 s in the quick check, up to 0.5 s in the full one. More than that gives "unclear", not a wrong value. OctoPrint's log has
+the delay of every measurement (`late`), so it can be checked on the real Pi.
+
+**Pause, Stop and other prints.** Pause and Stop (or a print that starts during a calibration) end the shaking at
+once with `M496`. While Marlin homes, it finishes that first, up to a minute. Then the head goes 0.4 mm to and fro, and X and Y
+are switched off (`M84 X Y`). Both are needed:
+
+- The test has turned the direction pins of X and Y, and Marlin does not know it. It would write them again only when a move goes
+  another way than the last one before the test. Until then the head could go the wrong way. The small move to and fro always
+  makes it write them.
+- After `M84 X Y` Marlin counts as not homed. It still moves if somebody asks for it, but it does not park (`G27`). So the head
+  does not park after such a Pause. The homing in the file comes next.
+
+- OctoPrint's hold on the print also blocks its own Pause and Stop. The plugin sees both, cleans up and lets go.
+- If the Pi seems dead, the touch screen ends the shaking by itself. Maybe only its wires to the Pi are cut and the plugin works
+  on. So the screen also sends `M118 P2 vibration-check stop`. Marlin passes this on over USB, and the plugin stops, in every phase
+  of a full calibration.
+- Before it shakes the second axis and before it homes and saves, a full calibration asks for the temperatures. If a heater is on,
+  somebody else uses the printer, maybe a print from the screen's USB stick. Then it ends and sends nothing that moves or cools.
+- During a full calibration, commands from OctoPrint's page that move, heat or save are not sent.
+- `M495` switches the bed mesh off. After a calibration the plugin homes and switches it on again **before** `M500`, because
+  `M500` also saves whether it is on. In a print, the `G28` and `M420 S1` behind the marker do that.
+- If the connection is cut while it shakes, Marlin ends the shaking by itself after 90 seconds at most. Press *Home*
+  before you move anything.
+
+For the technician: `grep vibration ~/.octoprint/logs/octoprint.log` shows what each check found, with the
+delay of the start time. Remove it: delete
+`~/.octoprint/plugins/vibration_check`, `/opt/printer-shaper` and
+`/etc/systemd/system/octoprint.service.d/90-vibration-check.conf`, then restart. SPI can stay on.
 
 ### Saved networks
 
@@ -312,12 +439,14 @@ X26 Y220, and refuses to move before homing. Both values come from `NOZZLE_PARK_
 | `printer-wifi.service` | Starts it with the Pi |
 | `install.sh` | The installer |
 | `octoprint/` | Scripts, settings and the program that loads them |
+| `octoprint/plugins/vibration_check/` | The plugin. `check.py` does the work, `__init__.py` connects it with OctoPrint |
 | `tests/` | Tests that run on any PC with Python 3.10 or newer: `cd tests`, then `python -m unittest` |
+| `tests/test_joined.py` | Plugin, service, listener, OrcaSlicer's file and the screen's code together. Set `ZIG` to the path of `zig.exe`, or the part with the screen is skipped |
 | `tests/fake_service.py` | The service with invented networks, for testing the screen without a Pi |
 
 To undo the setup: `sudo systemctl disable --now printer-wifi`, copy the three `.before-printer-wifi` files
 back, delete `/etc/systemd/journald.conf.d/90-printer-wifi.conf`, `/opt/printer-wifi` and
-`/etc/printer-wifi`, and restart.
+`/etc/printer-wifi`, and restart. For the vibration check, see its own section.
 
 ## What is not confirmed
 
@@ -328,6 +457,8 @@ Checked in official documentation or source code, but never run on a Pi:
   OctoPrint 2.0.3, OctoPi 1.1.0, raspi-config and the plugin 0.3.3
 - the scripts. They were only tested with a small stand-in for OctoPrint's template engine, and their order
   with OctoPrint 2.0.3's own printer code and a simulated printer
+- the vibration check. All its real parts ran together, with OctoPrint 1.11.7's and 2.0.3's own printer code, a pretend
+  Marlin and a pretend sensor. Not tried yet: the real Marlin, the real sensor, a Pi, and the plugin loaded in a complete OctoPrint
 - the limits in `printer-wifi.service`. If the service does not start, the log names the reason.
 
 Open questions:
@@ -338,3 +469,5 @@ Open questions:
 - Whether the Pi 3A+ can join WPA3-only networks. They are treated as not supported.
 - Raspberry Pi OS 13 (Debian 13) stores networks through another tool (netplan). OctoPi 1.1.0 does not.
 - OctoPrint 1.x: the service also speaks its older API, but only OctoPrint 2.0.3 was checked closely.
+  **Do not use Pause with 1.x:** it does not tell the scripts if the file uses relative extrusion (`M83`), so they switch to
+  absolute (`M82`), and the filament would be wrong after *Resume*. Update to 2.0.3 or newer (step 5).

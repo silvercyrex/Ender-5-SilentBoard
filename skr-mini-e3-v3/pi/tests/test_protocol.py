@@ -29,6 +29,11 @@ class Lines(unittest.TestCase):
         for word in ("SCAN", "STATUS", "FORGET", "BUSY", "FREE", "POWEROFF"):
             self.assertEqual(parse(line(word))[0].word, word)
 
+    def test_shape(self):
+        for text, wish in (("SHAPE", ""), ("SHAPE START", "START"), ("SHAPE STOP", "STOP")):
+            command, = parse(line(text))
+            self.assertEqual((command.word, command.wish), ("SHAPE", wish))
+
     def test_carriage_return_is_ignored(self):
         self.assertEqual(parse(b"@W HELLO 1*64\r\n")[0].word, "HELLO")
         self.assertIsNone(parse(b"@W HELLO 1*64\r\r\n")[0])
@@ -65,6 +70,9 @@ class Lines(unittest.TestCase):
             "two spaces": signed(b"@W  STATUS"),
             "space at the end": signed(b"@W STATUS "),
             "zero byte": signed(b"@W STATUS\0"),
+            "SHAPE, other wish": signed(b"@W SHAPE GO"),
+            "SHAPE, two wishes": signed(b"@W SHAPE START STOP"),
+            "SHAPE, lower case": signed(b"@W SHAPE start"),
             "JOIN without fields": signed(b"@W JOIN"),
             "JOIN without password": signed(b"@W JOIN 41"),
             "JOIN, three fields": signed(b"@W JOIN 41 - -"),

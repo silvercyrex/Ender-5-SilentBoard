@@ -9,9 +9,8 @@ The order of everything:
 1. Steps 1 to 7 of [../pi/README.md](../pi/README.md), with the Pi on a table and its own power supply
 2. Sections 1 to 6 here
 3. Steps 1 to 7 of [FIRST-START.md](FIRST-START.md)
-4. Section 7 here, with steps 8 to 11 of the Pi guide
-5. Step 8 of FIRST-START.md, the measurement in [../shaper/README.md](../shaper/README.md), then steps 12 and 13 of the
-   Pi guide
+4. Sections 7 and 8 here, with steps 8 to 11 of the Pi guide. The first full vibration calibration is part of step 11
+5. Step 8 of FIRST-START.md, then steps 12 and 13 of the Pi guide
 
 First read the print on the board: it must say **V3.0** (chip STM32G0B1 or STM32G0B0). A **V3.0.1** is a
 different board and needs other firmware.
@@ -129,5 +128,21 @@ and BLTouch must be checked before. Connect the three thin wires only in step 9 
   micro-USB power socket. Then the Pi starts and stops with the printer. Measure 5.0 to 5.2 V **before** you
   connect the Pi. Never power the Pi from the printer board or the screen.
 
-After section 6, go to [FIRST-START.md](FIRST-START.md). After section 7, go on with step 8 of
+## 8. Vibration sensor
+
+An ADXL345 board on the print head, with six wires to the Pi. It measures how the head swings, so that corners print
+cleaner. **It stays on for good**, because the check before a print needs it. Without it the printer works too, only
+without this check.
+
+Do this in step 9 of the Pi guide, together with the three thin wires, with **everything switched off**. Follow steps 1
+and 2 of [../shaper/README.md](../shaper/README.md). The most important points:
+
+- Screwed tightly to the metal head plate, away from the heater, and at least 5 mm **higher than the nozzle**.
+- Stranded, flexible wires, tied to the head right next to the sensor and again at the frame.
+- Only 3.3 V. The six wires go to pins 17, 19, 21, 23, 24 and 25 of the Pi. Pins 6, 8 and 10 belong to the screen.
+- Move the head by hand to all corners, with the bed at the top and at the bottom. Nothing may pull or touch.
+
+The first **Home** after that: stay at the power switch and watch that only the BLTouch pin touches the bed.
+
+After section 6, go to [FIRST-START.md](FIRST-START.md). For sections 7 and 8, go on with step 8 of
 [../pi/README.md](../pi/README.md).

@@ -40,8 +40,13 @@ def _f(value):
     return struct.unpack("f", struct.pack("f", value))[0]
 
 
-def marlin_blocks(A, C, F, T, O, steps_per_mm=80.0):
-    """Yield (duration in s, steps with sign, frequency, phase in 1/65536 rad) for each block."""
+def leftovers(rng):
+    """What an earlier test may have left in Marlin: it forgets neither its last position nor the part of a step."""
+    return rng.uniform(-0.05, 0.05), rng.random()
+
+
+def marlin_blocks(A, C, F, T, O, steps_per_mm=80.0, before=(0.0, 0.0)):
+    """Yield (duration in s, steps with sign, frequency, phase in 1/65536 rad) for each block. before: leftovers()."""
     PI = _f(math.pi)
     F2FP = lambda x: int(_f(_f(x * 65536) + 0.5))
     F2FPQ = lambda x: int(_f(_f(x * 268435456) + 0.5))
@@ -50,7 +55,7 @@ def marlin_blocks(A, C, F, T, O, steps_per_mm=80.0):
     current, highest, phase = F2FP(F), F2FP(T), 0
     freq_mul_inc = F2FPQ(_f(2 ** _f(_f(0.001) / _f(O))) - 1)
     phase_inc = F2FPQ(_f(_f(2 * PI) * _f(0.001)))
-    prev_pos = step_accumulator = 0.0
+    prev_pos, step_accumulator = before
     while True:
         current += (current * freq_mul_inc + (1 << 27)) >> 28
         if current > highest:
@@ -136,8 +141,8 @@ def head_acceleration(blocks, modes, rate=3200.0, tail=1.0, offset=0.0):
     return out
 
 
-def sweep_acceleration(modes, A=60, C=2, F=15, T=120, O=30, rate=3200.0, offset=0.0):
-    return head_acceleration(marlin_blocks(A, C, F, T, O), modes, rate, offset=offset)
+def sweep_acceleration(modes, A=60, C=2, F=15, T=120, O=30, rate=3200.0, offset=0.0, before=(0.0, 0.0)):
+    return head_acceleration(marlin_blocks(A, C, F, T, O, before=before), modes, rate, offset=offset)
 
 
 def ringing_after_corner(modes, frequency=None, damping=0.0):
@@ -194,6 +199,7 @@ class FakeSensor:
         self.begin, self.taken = clock.now(), 0
         self.overrun = False
         self.sideways = None        # (signal, direction): the head rocks across the axis
+        self.fans = []              # (turns per second, (g, g, g)): what a fan does to the three axes
         self.unplugged = False
         self.stalls = []            # (time, seconds): the Pi does something else
         self.deaf = False           # the data wire to the sensor is broken
@@ -212,7 +218,12 @@ class FakeSensor:
         values = []
         side, turn = self.sideways or ((), (0, 0, 0))
         b = side[k] if 0 <= k < len(side) else 0.0
-        for g, d, e in zip(self.gravity, self.direction, turn):
+        still = self.gravity
+        for turns, shake in self.fans:
+            # A fan's speed wanders a little
+            c = math.sin(2 * math.pi * turns * (number / self.rate) + 3 * math.sin(0.9 * number / self.rate + turns))
+            still = [g + c * s for g, s in zip(still, shake)]
+        for g, d, e in zip(still, self.direction, turn):
             v = g + d * a + e * b + (0.0 if self.frozen else self.rng.gauss(0.0, self.noise))
             values.append(max(-4096, min(4095, round(v / 0.0039))))
         return struct.pack("<hhh", *values)

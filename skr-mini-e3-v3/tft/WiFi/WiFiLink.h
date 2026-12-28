@@ -1,7 +1,7 @@
 #ifndef _WIFI_LINK_H_
 #define _WIFI_LINK_H_
 
-// Talks to the Raspberry Pi about Wi-Fi (docs/PROTOCOL.md, "@W" version 1).
+// Talks to the Raspberry Pi about Wi-Fi and the vibration test (docs/PROTOCOL.md, "@W" version 1).
 // No screen and no hardware code in here, so it can be tested on a PC.
 
 #ifdef __cplusplus
@@ -29,6 +29,11 @@ extern "C" {
 #define WIFI_BUSY_MS       10000  // time between two BUSY messages
 #define WIFI_STARTUP_MS (5 * 60000)  // the Pi may need this long to start after power-on
 #define WIFI_POWEROFF_TRIES 3
+
+#define SHAPE_POLL_MS       1000  // time between two questions while the page is open
+#define SHAPE_START_MS     12000  // try this long to start. Later it would come as a surprise
+#define SHAPE_BEGIN_MS      8000  // after a START the Pi may still tell the old state for this long
+#define SHAPE_STOP_MS (3 * 60000)  // repeat STOP this long until the Pi says that it has ended
 
 typedef enum
 {
@@ -79,6 +84,55 @@ typedef struct
   uint8_t security;  // 0 open, 1 password, 2 not supported
 } WIFI_AP;
 
+// the vibration test
+typedef enum
+{
+  SHAPE_UNKNOWN = 0,  // not told yet
+  SHAPE_NONE,         // not possible, "code" says why
+  SHAPE_IDLE,
+  SHAPE_HOMING,       // from here...
+  SHAPE_SHAKING,
+  SHAPE_THINKING,
+  SHAPE_SAVING,       // ...to here it is running
+  SHAPE_DONE,
+  SHAPE_FAILED,
+  SHAPE_STOPPED,
+} SHAPE_STATE;
+
+typedef enum
+{
+  SHAPE_CODE_NONE = 0,
+  SHAPE_CODE_NOPLUGIN,   // OctoPrint does not have the plugin
+  SHAPE_CODE_NOOCTO,     // OctoPrint does not run
+  SHAPE_CODE_NOPRINTER,  // OctoPrint is not connected to the printer
+  SHAPE_CODE_NOSENSOR,
+  SHAPE_CODE_HOT,
+  SHAPE_CODE_PRINTING,
+  SHAPE_CODE_UNCLEAR,
+  SHAPE_CODE_LOST,
+  SHAPE_CODE_PRINTER,
+  SHAPE_CODE_NOQUICK,    // with SHAPE_DONE: the quick check before a print will often be unsure on this printer
+  SHAPE_CODE_INTERNAL,   // also every word that is not known here
+} SHAPE_CODE;
+
+typedef enum
+{
+  SHAPE_LINK_WAIT = 0,  // asked, no answer yet
+  SHAPE_LINK_OK,
+  SHAPE_LINK_STARTING,  // the Pi may still be starting
+  SHAPE_LINK_SILENT,
+  SHAPE_LINK_OLD,       // the Pi answers, but does not know this question
+} SHAPE_LINK;
+
+typedef struct
+{
+  SHAPE_STATE state;
+  SHAPE_CODE code;
+  char axis;         // 'X', 'Y' or '-'
+  uint8_t percent;   // of the whole test
+  uint16_t x, y;     // saved values in tenths of Hz, 0: not known
+} SHAPE_INFO;
+
 typedef struct
 {
   WIFI_STATE state;       // last state the Pi told
@@ -91,6 +145,7 @@ typedef struct
   char ssid[WIFI_NAME_LEN + 1];
   char ip[WIFI_IP_LEN + 1];
   char host[WIFI_HOST_LEN + 1];
+  SHAPE_INFO shape;       // does not change "revision"
   uint16_t revision;      // changes whenever something above changes
 } WIFI_INFO;
 
@@ -118,6 +173,16 @@ bool wifiLinkPowerOff(void);
 
 void wifiLinkSetBusy(bool busy);                      // a print from the screen's own SD card or USB stick is running
 void wifiLinkClearResult(void);
+
+// the vibration test
+void wifiLinkShapeWatch(bool on);                     // "true" while its page is open
+SHAPE_LINK wifiLinkShapeLink(void);
+uint32_t wifiLinkShapeSilence(void);                  // milliseconds since the last answer
+void wifiLinkShapeStart(void);
+void wifiLinkShapeStop(void);                         // repeated until the Pi confirms it, also after the page is closed
+bool wifiLinkShapeStarting(void);                     // "true" until the answer to a START is clear
+bool wifiLinkShapeStopping(void);
+bool wifiLinkShapeRuns(void);
 
 bool wifiLinkValidName(const char * name);
 bool wifiLinkValidPassword(const char * password);

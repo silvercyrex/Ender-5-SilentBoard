@@ -6,8 +6,10 @@
 #undef printf
 #include "Maintainer.h"
 #include "PrintGuard.h"
+#include "SimplePage.h"
 #include "TextInput.h"
 #include "TurnOff.h"
+#include "Vibration.h"
 #include "WiFiLink.h"
 #include "WiFiMenu.h"
 
@@ -22,6 +24,8 @@ static void boot(void)
   CHECK(infoHost.connected);
   CHECK(MENU_IS(menuStatus));
 }
+
+static void touchFast(int x, int y) { simPress(x, y, 60, 60); }
 
 static void popupYes(void) { CHECK(MENU_IS(menuDialog)); simTouch(155, 250); }
 static void popupNo(void)  { CHECK(MENU_IS(menuDialog)); simTouch(325, 250); }
@@ -784,6 +788,338 @@ static void testTurnOffOther(void)
 }
 
 //
+// Vibration test
+//
+
+#define KEY_LEFT()  simTouch(120, 285)
+#define KEY_RIGHT() simTouch(360, 285)
+#define KEY_STOP()  simTouch(240, 285)
+
+static void picture(const char * name)  // also: every line is complete, longer ones are cut at 37 characters and begin more on the left
+{
+  simSavePicture(name);
+  for (int y = 50; y < 250; y++)
+    for (int x = 0; x < 16; x++)
+      if (simPixel(x, y) != simPixel(0, 50) || simPixel(LCD_WIDTH - 1 - x, y) != simPixel(0, 50)) { fails++; printf("FAIL the text on %s is too wide\n", name); return; }
+}
+
+static void openVibration(void)
+{
+  if (MENU_IS(menuStatus)) openMain();
+  simKey(6); popupYes(); simKey(1); simRun(500); CHECK(MENU_IS(menuMachineSettings));
+  simSavePicture("machine-settings"); simKey(6); CHECK(MENU_IS(menuVibration)); simRun(500);
+}
+
+static void backToMain(void) { CHECK(MENU_IS(menuMachineSettings)); simKey(7); simKey(7); CHECK(MENU_IS(menuMain)); }
+static void waitFor(const char * state, char axis) { for (int i = 0; i < 5000 && (strcmp(piShapeState(), state) || (axis && wifiInfo->shape.axis != axis)); i++) simRun(100); CHECK(!strcmp(piShapeState(), state)); simRun(1500); }
+static void waitEnd(void) { for (int i = 0; i < 5000 && vibrationIsBusy(); i++) simRun(100); CHECK(vibrationState() == VIBRATION_ENDED); simRun(500); }
+static VIBRATION_END ended(void) { CHECK(vibrationState() == VIBRATION_ENDED); return vibrationEnd()->end; }
+static bool textHas(const char * t) { return strstr(pageGetText(), t) != NULL; }
+
+static void testVibration(void)
+{
+  boot(); openVibration();
+  picture("vibration-ask"); CHECK(textHas("Not measured yet"));
+  CHECK(!shape.starts);
+  simRun(SEC(130)); CHECK(simLight == 40 && MENU_IS(menuVibration)); simTouch(10, 100); CHECK(simLight == 70);  // here it dims off
+  KEY_RIGHT(); backToMain(); portLogClear(2); simRun(SEC(30)); CHECK(!strstr(portLog(2), "SHAPE"));             // quiet while it is closed
+
+  openVibration(); marlinLogClear(); KEY_LEFT(); simRun(SEC(2)); picture("vibration-homing"); CHECK(vibrationState() == VIBRATION_RUNNING);
+  waitFor("SHAKING", 'X'); picture("vibration-shaking-x"); CHECK(marlinShakes());
+  // nothing leads away from here
+  for (int i = 0; i < 100; i++) { int x = rand() % LCD_WIDTH, y = rand() % 250; simTouch(x, y); CHECK(MENU_IS(menuVibration) && vibrationIsBusy()); }
+  simRun(SEC(20)); waitFor("SHAKING", 'Y'); picture("vibration-shaking-y");
+  waitFor("THINKING", 'Y'); picture("vibration-thinking");
+  waitFor("SAVING", 0); picture("vibration-saving");
+  CHECK(simLight == 70);  // nobody touched it for more than 2 minutes
+  waitEnd(); picture("vibration-done");
+  CHECK(ended() == VIBRATION_END_DONE && vibrationEnd()->x == 451 && vibrationEnd()->y == 382 && textHas("45.1") && textHas("38.2"));
+  CHECK(!marlinSaw("M496") && !marlinSaw("M84") && shape.starts == 1 && shape.stops == 0);  // the screen itself sends nothing to the printer
+  simRun(SEC(90)); CHECK(ended() == VIBRATION_END_DONE && !strcmp(piShapeState(), "IDLE"));  // the Pi forgets the result, the page does not
+  KEY_RIGHT(); picture("vibration-again"); CHECK(vibrationState() == VIBRATION_ASK && textHas("X 45.1 Hz, Y 38.2 Hz"));
+  KEY_RIGHT(); backToMain();
+}
+
+static void testVibrationFailed(void)
+{
+  static const char * const codes[] = {"NOPLUGIN", "NOOCTO", "NOPRINTER", "NOSENSOR", "HOT", "PRINTING", "UNCLEAR", "LOST", "PRINTER", "INTERNAL", "NEWWORD"};
+  char name[60];
+  boot();
+  for (unsigned i = 0; i < COUNT(codes); i++)  // refused, or not possible at all
+  {
+    shape.refuse = codes[i]; openVibration(); KEY_LEFT(); simRun(SEC(2));
+    CHECK(ended() == VIBRATION_END_FAILED && !strcmp(piShapeState(), "FAILED"));
+    sprintf(name, "vibration-failed-%s", codes[i]); picture(name); CHECK(textHas(".") && !textHas("Is the bed"));
+    KEY_RIGHT(); CHECK(vibrationState() == VIBRATION_ASK && textHas("Is the bed empty?")); shape.refuse = NULL;
+    shape.none = codes[i]; simRun(SEC(2)); CHECK(!textHas("Is the bed"));
+    if (i == 0) picture("vibration-not-possible");
+    KEY_LEFT(); CHECK(vibrationState() == VIBRATION_ASK);  // no Start
+    shape.none = NULL; KEY_RIGHT(); backToMain();
+  }
+
+  int before = shape.starts;
+  marlin.nozzle = marlin.nozzleTarget = 180; openVibration(); KEY_LEFT(); simRun(SEC(6)); picture("vibration-hot"); CHECK(ended() == VIBRATION_END_FAILED && textHas("Nozzle 180 C"));
+  marlin.nozzle = 25; marlin.nozzleTarget = 0; simRun(SEC(6)); CHECK(textHas("Nozzle 25 C"));
+
+  shape.end = "UNCLEAR"; KEY_RIGHT(); KEY_LEFT(); simRun(SEC(3)); CHECK(vibrationState() == VIBRATION_RUNNING); waitEnd(); CHECK(ended() == VIBRATION_END_FAILED && textHas("not clear"));
+  CHECK(shape.starts == before + 2 && !marlinSaw("M496"));
+  KEY_LEFT(); backToMain();
+}
+
+static void testVibrationStop(void)
+{
+  boot(); shape.x = 400; shape.y = 300;
+  static const struct { const char * state; char axis; } at[] = {{"HOMING", 'X'}, {"SHAKING", 'X'}, {"THINKING", 'X'}, {"HOMING", 'Y'}, {"SHAKING", 'Y'}, {"SAVING", 0}};
+  for (unsigned i = 0; i < COUNT(at); i++)
+  {
+    openVibration(); KEY_LEFT(); waitFor(at[i].state, at[i].axis); int aborted = marlin.aborted; bool shook = marlinShakes();
+    simTouch(240, 285); simRun(SEC(1));
+    CHECK(ended() == VIBRATION_END_STOPPED && !strcmp(piShapeState(), "STOPPED") && shape.x == 400 && !marlinShakes() && marlin.aborted == aborted + shook);
+    if (i == 0) picture("vibration-stopped");
+    CHECK(textHas("Nothing was changed"));  // also at the end: the Pi says "STOPPED" only if that is true
+    CHECK(!marlinSaw("M496") && !marlinSaw("M84"));  // the Pi did it
+    simRun(SEC(30)); CHECK(!marlinShakes());
+    KEY_LEFT(); backToMain();
+  }
+
+  // Stop at once, before the Pi has answered
+  int starts = shape.starts, stops = shape.stops;
+  openVibration(); touchFast(120, 285); touchFast(240, 285); simRun(SEC(3));
+  CHECK(ended() == VIBRATION_END_STOPPED && shape.starts == starts + 1 && shape.stops == stops + 1 && !strcmp(piShapeState(), "STOPPED"));
+  KEY_LEFT(); backToMain();
+
+  // the line with STOP gets lost
+  openVibration(); KEY_LEFT(); waitFor("SHAKING", 'X'); piDeaf = 1; KEY_STOP(); picture("vibration-stopping"); simRun(SEC(6)); CHECK(ended() == VIBRATION_END_STOPPED && !strcmp(piShapeState(), "STOPPED") && !marlinShakes());
+  KEY_LEFT(); backToMain();
+}
+
+static void testVibrationNoise(void)  // lines get lost in both directions, START is not repeated without looking
+{
+  boot(); openVibration();
+  for (int i = 1; i <= 3; i++)
+  {
+    int starts = shape.starts;
+    piNoise = i; KEY_LEFT(); simRun(SEC(9)); CHECK(vibrationState() == VIBRATION_RUNNING && shape.starts == starts + 1);  // only the answers were lost
+    KEY_STOP(); simRun(SEC(2)); KEY_RIGHT(); CHECK(vibrationState() == VIBRATION_ASK);
+    starts = shape.starts; piDeaf = i; KEY_LEFT(); simRun(SEC(11)); CHECK(vibrationState() == VIBRATION_RUNNING && shape.starts == starts + 1);
+    KEY_STOP(); simRun(SEC(2)); KEY_RIGHT();
+  }
+  shape.lazy = true; KEY_LEFT(); simRun(SEC(2)); CHECK(vibrationState() == VIBRATION_RUNNING);  // the first answer is still "STOPPED"
+  shape.lazy = false;
+  // a noisy cable for the whole test
+  for (int i = 0; i < 3000 && vibrationIsBusy(); i++)
+  {
+    if (rand() % 3 == 0) piNoise = 1;
+    if (rand() % 6 == 0) piDeaf = 1;
+    if (rand() % 5 == 0) { char junk[60]; for (int k = 0; k < 60; k++) junk[k] = rand(); piRaw(junk, rand() % 60); }
+    simRun(SEC(1));
+  }
+  CHECK(ended() == VIBRATION_END_DONE && !marlinSaw("M496"));
+  KEY_LEFT(); backToMain();
+}
+
+static void testVibrationSilent(void)
+{
+  // the Pi starts together with the printer
+  pi = (SIM_PI){.alive = false, .state = "OK", .joinResult = "OK", .joinTime = 5000, .apCount = 0};
+  boot(); openVibration(); simRun(SEC(6)); picture("vibration-pi-starting"); KEY_LEFT(); CHECK(vibrationState() == VIBRATION_ASK);
+  pi.alive = true; shape.none = "NOOCTO"; simRun(SEC(6)); CHECK(textHas("OctoPrint is not ready")); shape.none = NULL; simRun(SEC(2)); CHECK(textHas("Is the bed empty?"));
+  pi.alive = false; simRun(SEC(15)); CHECK(!textHas("Is the bed")); simRun(SEC(300)); picture("vibration-silent"); KEY_LEFT(); CHECK(vibrationState() == VIBRATION_ASK);
+  pi.alive = true; simRun(SEC(8)); CHECK(textHas("Is the bed empty?"));
+
+  // no answer from the moment of Start
+  pi.alive = false; KEY_LEFT(); simRun(SEC(20)); CHECK(ended() == VIBRATION_END_SILENT); picture("vibration-ended-silent");
+  KEY_LEFT(); backToMain();
+  int starts = shape.starts; pi.alive = true; simRun(SEC(30)); CHECK(shape.starts == starts && shape.stops > 0);  // no late START, but a STOP to be sure
+}
+
+static void testVibrationOld(void)  // an old program on the Pi
+{
+  shape.old = true; boot(); openVibration(); picture("vibration-wait"); simRun(SEC(6)); picture("vibration-old-pi"); CHECK(textHas("too old")); KEY_LEFT(); CHECK(vibrationState() == VIBRATION_ASK);
+  KEY_RIGHT(); backToMain(); simKey(4); simRun(SEC(1)); CHECK(MENU_IS(menuWiFi) && wifiLinkContact() == WIFI_CONTACT_OK); simTouch(80, 285);
+  shape.old = false; openVibration(); simRun(SEC(1)); CHECK(textHas("Is the bed empty?")); KEY_RIGHT(); backToMain();
+}
+
+static void testVibrationPiDies(void)
+{
+  boot(); openVibration();
+  // it is silent for a while, then it goes on
+  KEY_LEFT(); waitFor("SHAKING", 'X'); pi.alive = false; simRun(SEC(15)); picture("vibration-in-doubt"); CHECK(vibrationState() == VIBRATION_RUNNING);
+  pi.alive = true; simRun(SEC(8)); CHECK(vibrationState() == VIBRATION_RUNNING && textHas("%") && !marlinSaw("M496"));
+
+  // it is dead, the user presses Stop: the screen ends the shaking itself
+  pi.alive = false; simRun(SEC(10)); CHECK(marlinShakes()); KEY_STOP(); simRun(SEC(5)); CHECK(!marlinShakes());
+  simRun(SEC(2)); CHECK(ended() == VIBRATION_END_STOPPED && marlinSaw("M496") && marlinSaw("M84 X Y") && !marlin.homed && !marlin.turned);
+  picture("vibration-stopped-alone"); KEY_LEFT(); backToMain(); piRestart(); pi.alive = true; simRun(SEC(20));
+
+  // the same while it saves: nobody can tell what the printer has now
+  openVibration(); KEY_LEFT(); waitFor("SAVING", 0); simRun(SEC(1)); pi.alive = false; KEY_STOP(); simRun(SEC(7)); CHECK(ended() == VIBRATION_END_STOPPED && textHas("may have new values")); picture("vibration-stopped-late");
+  KEY_LEFT(); backToMain(); piRestart(); pi.alive = true; simRun(SEC(20));
+
+  // the same while it is homing: Marlin takes M496 only after that
+  openVibration(); KEY_LEFT(); simRun(SEC(5)); pi.alive = false; marlinLogClear(); KEY_STOP(); simRun(SEC(6)); CHECK(vibrationState() == VIBRATION_STOPPING);
+  waitEnd(); CHECK(ended() == VIBRATION_END_STOPPED && marlinSaw("M496") && marlinSaw("M84 X Y") && !marlinShakes()); simRun(SEC(30)); CHECK(!marlinShakes());
+  KEY_LEFT(); backToMain(); piRestart(); pi.alive = true; simRun(SEC(20));
+
+  // it is dead and nobody presses Stop
+  openVibration(); KEY_LEFT(); waitFor("SHAKING", 'X'); pi.alive = false; marlinLogClear(); simRun(SEC(110)); CHECK(vibrationState() == VIBRATION_RUNNING && !marlinShakes());
+  waitEnd(); CHECK(ended() == VIBRATION_END_SILENT && marlinSaw("M84 X Y")); KEY_LEFT(); backToMain(); piRestart(); pi.alive = true; simRun(SEC(20));
+
+  // it starts again in the middle
+  openVibration(); KEY_LEFT(); waitFor("SHAKING", 'X'); marlinLogClear(); piRestart(); simRun(SEC(35)); CHECK(vibrationState() == VIBRATION_RUNNING);
+  pi.alive = true; shape.none = "NOOCTO"; simRun(SEC(10)); shape.none = NULL; waitEnd();
+  CHECK(ended() == VIBRATION_END_INTERRUPTED && marlinSaw("M496") && marlinSaw("M84 X Y") && !marlinShakes()); picture("vibration-interrupted");
+  KEY_RIGHT(); CHECK(vibrationState() == VIBRATION_ASK);
+
+  // OctoPrint is too slow for some answers while it calculates
+  KEY_LEFT(); waitFor("THINKING", 'X'); marlinLogClear(); shape.none = "NOOCTO"; simRun(SEC(12)); CHECK(vibrationState() == VIBRATION_RUNNING); shape.none = NULL; simRun(SEC(2)); CHECK(textHas("%"));
+  waitEnd(); CHECK(ended() == VIBRATION_END_DONE && !marlinSaw("M496")); KEY_LEFT(); backToMain();
+}
+
+static void testVibrationCut(void)  // the Pi lives and goes on, only its wires to the screen are dead
+{
+  static const struct { const char * state; char axis; } at[] = {{"SHAKING", 'X'}, {"THINKING", 'X'}, {"HOMING", 'Y'}, {"THINKING", 'Y'}};
+  boot();
+  for (unsigned i = 0; i < COUNT(at); i++)
+  {
+    openVibration(); KEY_LEFT(); waitFor(at[i].state, at[i].axis); piCut = true; int tests = marlin.tests; marlinLogClear();
+    KEY_STOP(); waitEnd(); CHECK(ended() == VIBRATION_END_STOPPED && marlinSaw("M118 P2 vibration-check stop"));
+    simRun(SEC(120)); CHECK(!strcmp(piShapeState(), "STOPPED") && marlin.tests == tests && !marlinShakes() && !marlin.turned && !marlin.homed);  // no Y after X, no saving
+    piCut = false; KEY_LEFT(); backToMain(); simRun(SEC(10));
+  }
+}
+
+static void testVibrationNotSimple(void)
+{
+  boot(); shape.notSimple = true; openVibration(); KEY_LEFT(); waitEnd(); picture("vibration-done-not-simple");
+  CHECK(ended() == VIBRATION_END_DONE && textHas("45.1") && textHas("unsure on this printer")); KEY_LEFT(); backToMain();
+}
+
+static void testVibrationBoxes(void)  // message boxes over the page
+{
+  boot(); openVibration(); popupReminder(DIALOG_TYPE_INFO, "Hello", "Message"); simRun(200); popupOk(); CHECK(MENU_IS(menuVibration) && textHas("Is the bed"));
+  KEY_LEFT(); waitFor("SHAKING", 'X');
+  portRaw(0, "Error:Thermal Runaway, system stopped!\n", 39); simRun(500); CHECK(MENU_IS(menuDialog)); simSavePicture("vibration-printer-error");
+  simRun(SEC(130)); CHECK(simLight != 40);  // stays bright behind the box
+  shape.end = "PRINTER"; simRun(SEC(200)); CHECK(MENU_IS(menuDialog)); popupOk(); CHECK(MENU_IS(menuVibration) && ended() == VIBRATION_END_FAILED && textHas("reported a problem"));
+  shape.end = NULL; KEY_RIGHT();
+  portRaw(0, "echo:Unknown command: \"M999\"\n", 29); portRaw(0, "//action:notification Hello there\n", 34); simRun(SEC(1)); CHECK(MENU_IS(menuVibration));
+  busyWhile("vibration"); CHECK(MENU_IS(menuVibration)); KEY_LEFT(); waitFor("SHAKING", 'X'); KEY_STOP(); simRun(SEC(2)); KEY_LEFT(); CHECK(MENU_IS(menuMachineSettings));
+}
+
+static void testVibrationPrint(void)  // OctoPrint starts a print meanwhile
+{
+  boot(); openVibration(); KEY_LEFT(); waitFor("SHAKING", 'X');
+  static const char * const lines[] = {"M82", "M140 S60", "M104 S210", "G28", "M190 S60", "M109 S210"};
+  marlin.nozzle = 205; marlin.bed = 58; marlinLogClear(); octoStart(lines, COUNT(lines)); simRun(SEC(3));
+  CHECK(MENU_IS(menuPrinting) && isPrintingFromRemoteHost() && !strcmp(piShapeState(), "STOPPED") && !marlinShakes() && !marlinSaw("M84 X Y"));
+  simRun(SEC(60)); CHECK(octoPrinting && marlin.pos[3] > 3);
+  simKey(6); simKey(4); popupYes(); simKey(1); simRun(500); CHECK(MENU_IS(menuMachineSettings)); simKey(6); simRun(300); CHECK(MENU_IS(menuMachineSettings) && toastRunning());  // not while it prints
+  simSavePicture("vibration-not-while-printing"); simKey(7); simKey(7); simKey(7); CHECK(MENU_IS(menuPrinting));
+  pressStop(); simRun(SEC(8)); CHECK(!isPrinting() && !octoPrinting);
+
+  // with a box in between, and with only the question on the screen
+  infoMenu.cur = 0; simRun(SEC(120)); marlin.nozzle = marlin.bed = 25; simRun(SEC(5)); openVibration(); octoStart(lines, 1); simRun(SEC(2)); CHECK(MENU_IS(menuPrinting) && vibrationState() == VIBRATION_CLOSED);
+  pressStop(); simRun(SEC(8)); CHECK(!isPrinting());
+}
+
+// random touches on this page, while the cable, the Pi and OctoPrint make trouble. Whatever happens: it is busy only
+// while the page is there, and it never says "ended" while the printer goes on shaking
+static void testVibrationRandom(void)
+{
+  const char * seed = getenv("SEED");
+  static const char * const lines[] = {"M82", "G92 E0", "G28"};
+  srand(seed ? atoi(seed) : 1);
+  boot();
+  int done = 0;
+  for (int i = 0; i < 1500; i++)
+  {
+    if (vibrationState() == VIBRATION_ENDED && vibrationEnd()->end == VIBRATION_END_DONE) done++;
+    if (MENU_IS(menuDialog)) popupOk();
+    if (isPrinting()) { octoAlive = octoOnline = true; abortPrint(); do simRun(SEC(15)); while (marlinShakes()); }  // a print right after a restart of the Pi waits for the shaking
+    if (MENU_IS_NOT(menuVibration))
+    {
+      CHECK(!vibrationIsBusy());
+      infoMenu.cur = 0; simRun(500); marlin.nozzle = marlin.bed = 25; marlin.nozzleTarget = marlin.bedTarget = 0; OPEN_MENU(menuVibration); simRun(300); popupYes(); simRun(SEC(2));
+    }
+    if (!vibrationIsBusy() || (rand() % 10 == 0 && i / 100 % 3 != 2)) simTouch(rand() % LCD_WIDTH, rand() % 3 ? 285 : rand() % LCD_HEIGHT);
+    if (rand() % 3 == 0) simRun(rand() % SEC(60));
+    if (i / 100 % 3 == 2) { piNoise = piDeaf = 0; pi.alive = true; shape.none = NULL; continue; }  // some quiet time
+    if (rand() % 6 == 0) piNoise = rand() % 6;
+    if (rand() % 6 == 0) piDeaf = rand() % 6;
+    if (rand() % 20 == 0) piRestart();
+    if (rand() % 4 == 0) pi.alive = true;
+    if (rand() % 15 == 0) shape.none = shape.none ? NULL : "NOOCTO";
+    if (rand() % 60 == 0) octoStart(lines, COUNT(lines));
+    if (vibrationState() == VIBRATION_ENDED && pi.alive) { simRun(SEC(20)); CHECK(!marlinShakes() || vibrationState() != VIBRATION_ENDED || marlinHostBacklog()); }  // M496 may wait behind a move of an old print
+  }
+  CHECK(done > 0);
+}
+
+//
+// The quick vibration check at the start of a print from OctoPrint
+//
+
+static const char * const checkLines[] = {"M140 S60", "M104 S150", "M190 S60", "M109 S150", "M118 vibration-check quick", "G28", "M420 S1", "M109 S210"};
+
+static void startCheckedPrint(void)
+{
+  marlin.nozzle = 149; marlin.bed = 59; marlinLogClear(); octoStart(checkLines, COUNT(checkLines));
+  for (int i = 0; i < 600 && !octoCheck; i++) simRun(100);
+  CHECK(octoCheck == 1 && MENU_IS(menuPrinting));
+}
+
+static void testCheck(void)  // it runs through
+{
+  boot(); startCheckedPrint(); simRun(SEC(1)); simSavePicture("check-begin");
+  simRun(SEC(5)); simSavePicture("check-homing"); simRun(SEC(20)); CHECK(marlinShakes()); simSavePicture("check-shaking");
+  while (octoCheck) simRun(100);
+  simRun(SEC(1)); simSavePicture("check-end");
+  marlin.nozzle = 205; simRun(SEC(60)); CHECK(isPrintingFromRemoteHost() && MENU_IS(menuPrinting) && marlin.pos[3] > 3 && marlin.aborted == 0 && !marlinSaw("M496") && !strstr(portLog(2), "SHAPE"));
+  simSavePicture("check-over");
+}
+
+static void checkStop(int after)  // Stop, this long after the check began
+{
+  boot(); startCheckedPrint(); simRun(after); uint32_t t = OS_GetTimeMs();
+  pressStop();
+  while (isPrinting() && OS_GetTimeMs() - t < SEC(60)) simRun(100);
+  CHECK(!isPrinting() && OS_GetTimeMs() - t < SEC(12));
+  simRun(SEC(60)); if (MENU_IS(menuDialog)) popupOk();
+  CHECK(!octoPrinting && !octoCheck && !marlinShakes() && marlin.nozzleTarget == 0 && marlin.bedTarget == 0 && !isPrinting());
+}
+static void testCheckStopHoming(void) { checkStop(SEC(2)); }
+static void testCheckStopLate(void)   { checkStop(SEC(15)); }
+static void testCheckStop(void)       { checkStop(SEC(22)); CHECK(marlin.aborted == 1 && marlin.shakeEnd == 0); }
+
+static void testCheckPause(void)
+{
+  boot(); startCheckedPrint(); simRun(SEC(22)); CHECK(marlinShakes());
+  simKey(4); simRun(SEC(1)); CHECK(!marlinShakes() && marlin.aborted == 1 && octoPaused && isPaused() && !octoCheck); simSavePicture("check-paused");
+  simRun(SEC(60)); CHECK(isPaused());
+  marlin.nozzle = 205; simKey(4); simRun(SEC(60)); CHECK(!isPaused() && octoPrinting && marlin.pos[3] > 3);
+}
+
+static void testCheckPiDies(void)  // Stop while the Pi is dead: the shaking ends, the head does not park, and later moves by hand go the right way
+{
+  boot(); startCheckedPrint(); simRun(SEC(9)); octoAlive = false;
+  marlinLogClear(); pressStop(); CHECK(isPrinting()); simRun(SEC(20));
+  CHECK(!isPrinting() && !marlinShakes() && marlin.aborted == 1 && marlin.nozzleTarget == 0 && marlin.bedTarget == 0);
+  CHECK(!marlinSaw("G27") && marlinSaw("M84 X Y") && !marlin.homed && !marlin.turned && marlin.motorTimeout == NORMAL_MOTOR_SEC);
+  popupOk(); simRun(SEC(5)); CHECK(!isPrinting() && infoHost.status == HOST_STATUS_IDLE);
+}
+
+static void testCheckLineOnUsb(void)  // a file with the check from the USB stick: the line does nothing
+{
+  FILE * f = fopen("files/check.gcode", "wb");
+  for (unsigned i = 0; i < COUNT(checkLines); i++) fprintf(f, "%s\n", checkLines[i]);
+  fprintf(f, "G90\nM82\nG92 E0\n"); for (int i = 0; i < 200; i++) fprintf(f, "G1 X%d Y%d Z0.60 E%d F1800\n", 60 + i % 2 * 60, 60 + i / 2 % 2 * 60, i);
+  fclose(f); printFile = "U:check.gcode";
+  boot(); marlin.nozzle = 205; marlin.bed = 58; startOwnPrint(); simRun(SEC(60));
+  CHECK(isPrintingFromTFT() && MENU_IS(menuPrinting) && marlinSaw("M118 vibration-check quick") && marlinCount("F1800") > 5);
+}
+
+//
 // Menus
 //
 
@@ -807,7 +1143,7 @@ static void testMenus(void)
   simKey(6); CHECK(MENU_IS(menuDialog)); popupNo();              // the answer does not count any more
 
   // every technical menu asks, no matter how it was opened
-  void (* const technical[])(void) = {menuSettings, menuTerminal, menuMachineSettings, menuFeatureSettings, menuParameterSettings, menuCustom, menuConnectionSettings, menuScreenSettings};
+  void (* const technical[])(void) = {menuSettings, menuTerminal, menuMachineSettings, menuFeatureSettings, menuParameterSettings, menuCustom, menuConnectionSettings, menuScreenSettings, menuVibration};
   for (unsigned i = 0; i < COUNT(technical); i++) { OPEN_MENU(technical[i]); simRun(300); CHECK(MENU_IS(menuDialog)); popupNo(); CHECK(MENU_IS(menuMain)); }
 
   // the More menu during a print
@@ -882,6 +1218,9 @@ static const struct { const char * name; void (* fn)(void); } tests[] = {
   {"pause-warm-up", testPauseWarmUp}, {"pause-purge-line", testPausePurge}, {"busy-file-pause", testRefuseFilePause}, {"busy-warm-up", testRefuseWarmUp},
   {"marlin-pause", testMarlinPause}, {"marlin-pause-stop", testMarlinPauseStop}, {"start-twice", testStartTwice}, {"stop-race", testStopRace}, {"stop-printer-dead", testStopPrinterDead}, {"busy-paused", testRefusePaused},
   {"busy", testBusy}, {"dead-host-question", testDeadHost}, {"turn-off", testTurnOff}, {"turn-off-other", testTurnOffOther}, {"turn-off-hidden", testTurnOffHidden}, {"random-touch", testRandomTouch},
+  {"vibration", testVibration}, {"vibration-failed", testVibrationFailed}, {"vibration-stop", testVibrationStop}, {"vibration-noise", testVibrationNoise}, {"vibration-silent", testVibrationSilent}, {"vibration-old-pi", testVibrationOld}, {"vibration-pi-dies", testVibrationPiDies},
+  {"vibration-cut", testVibrationCut}, {"vibration-not-simple", testVibrationNotSimple}, {"vibration-boxes", testVibrationBoxes}, {"vibration-print", testVibrationPrint}, {"vibration-random", testVibrationRandom}, {"check", testCheck}, {"check-stop-homing", testCheckStopHoming}, {"check-stop-late", testCheckStopLate}, {"check-stop", testCheckStop},
+  {"check-pause", testCheckPause}, {"check-pi-dies", testCheckPiDies}, {"check-line-on-usb", testCheckLineOnUsb},
 };
 
 int main(void)

@@ -21,7 +21,7 @@ strict = ['-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-missing-field-initi
           '-fsanitize=undefined', '-fsanitize-trap=undefined']
 
 # 1. protocol tests, without any BTT code
-r = sh(common + strict + ['-Werror', '-I', user + '/WiFi', '-o', 'link.exe', here + '/test_link.c', user + '/WiFi/WiFiLink.c', user + '/WiFi/TurnOff.c'])
+r = sh(common + strict + ['-Werror', '-I', user + '/WiFi', '-o', 'link.exe', here + '/test_link.c', user + '/WiFi/WiFiLink.c', user + '/WiFi/TurnOff.c', user + '/WiFi/Vibration.c'])
 print(r.stdout)
 if r.returncode: sys.exit(1)
 if not only:

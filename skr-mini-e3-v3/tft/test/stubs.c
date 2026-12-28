@@ -7,7 +7,8 @@ void GPIO_SetLevel(uint16_t io, uint8_t level) {}
 uint8_t GPIO_GetLevel(uint16_t io) { return 1; }
 void LCD_RefreshDirection(uint8_t rotate) {}
 void Buzzer_AddSound(const uint16_t frequency, const uint16_t duration) {}
-void TIM_PWM_SetDutyCycle(uint16_t ch, uint8_t duty) {}
+int simLight = 100;
+void TIM_PWM_SetDutyCycle(uint16_t ch, uint8_t duty) { simLight = duty; }
 void Knob_LED_SetColor(uint32_t color, uint8_t pixels) {}
 int16_t encoderPosition = 0;
 bool LCD_Enc_CheckState(void) { return false; }

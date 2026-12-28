@@ -1,0 +1,143 @@
+{
+    "type": "process",
+    "name": "0.28mm Draft - Ender 5 Touch",
+    "from": "User",
+    "version": "2.5.5.0",
+    "inherits": "",
+    "print_settings_id": "0.28mm Draft - Ender 5 Touch",
+    "compatible_printers": [
+        "Ender 5 Touch 0.4 nozzle"
+    ],
+    "layer_height": "0.28",
+    "initial_layer_print_height": "0.28",
+    "line_width": "0.45",
+    "initial_layer_line_width": "0.5",
+    "outer_wall_line_width": "0.42",
+    "inner_wall_line_width": "0.45",
+    "top_surface_line_width": "0.42",
+    "sparse_infill_line_width": "0.45",
+    "internal_solid_infill_line_width": "0.45",
+    "support_line_width": "0.4",
+    "wall_loops": "2",
+    "wall_sequence": "inner wall/outer wall",
+    "wall_generator": "arachne",
+    "seam_position": "aligned",
+    "top_shell_layers": "4",
+    "top_shell_thickness": "0.8",
+    "bottom_shell_layers": "3",
+    "bottom_shell_thickness": "0",
+    "top_surface_pattern": "monotonicline",
+    "bottom_surface_pattern": "monotonic",
+    "sparse_infill_density": "15%",
+    "sparse_infill_pattern": "crosshatch",
+    "infill_wall_overlap": "25%",
+    "reduce_infill_retraction": "1",
+    "initial_layer_speed": [
+        "20"
+    ],
+    "initial_layer_infill_speed": [
+        "30"
+    ],
+    "outer_wall_speed": [
+        "45"
+    ],
+    "inner_wall_speed": [
+        "60"
+    ],
+    "sparse_infill_speed": [
+        "70"
+    ],
+    "internal_solid_infill_speed": [
+        "65"
+    ],
+    "top_surface_speed": [
+        "45"
+    ],
+    "gap_infill_speed": [
+        "30"
+    ],
+    "bridge_speed": [
+        "25"
+    ],
+    "support_speed": [
+        "50"
+    ],
+    "support_interface_speed": [
+        "40"
+    ],
+    "small_perimeter_speed": [
+        "50%"
+    ],
+    "enable_overhang_speed": [
+        "1"
+    ],
+    "overhang_1_4_speed": [
+        "0"
+    ],
+    "overhang_2_4_speed": [
+        "30"
+    ],
+    "overhang_3_4_speed": [
+        "20"
+    ],
+    "overhang_4_4_speed": [
+        "10"
+    ],
+    "travel_speed": [
+        "150"
+    ],
+    "travel_speed_z": [
+        "5"
+    ],
+    "initial_layer_travel_speed": [
+        "60%"
+    ],
+    "default_acceleration": [
+        "500"
+    ],
+    "outer_wall_acceleration": [
+        "500"
+    ],
+    "inner_wall_acceleration": [
+        "500"
+    ],
+    "top_surface_acceleration": [
+        "500"
+    ],
+    "travel_acceleration": [
+        "500"
+    ],
+    "initial_layer_acceleration": [
+        "300"
+    ],
+    "default_jerk": [
+        "0"
+    ],
+    "default_junction_deviation": [
+        "0"
+    ],
+    "bridge_flow": "0.95",
+    "elefant_foot_compensation": "0.15",
+    "enable_arc_fitting": "disabled",
+    "skirt_loops": "2",
+    "skirt_distance": "3",
+    "skirt_height": "1",
+    "brim_type": "auto_brim",
+    "brim_width": "5",
+    "brim_object_gap": "0.1",
+    "enable_support": "0",
+    "support_type": "tree(auto)",
+    "support_style": "default",
+    "support_threshold_angle": "40",
+    "support_on_build_plate_only": "0",
+    "support_top_z_distance": "0.25",
+    "support_bottom_z_distance": "0.2",
+    "enable_prime_tower": "0",
+    "exclude_object": "0",
+    "gcode_label_objects": "0",
+    "print_sequence": "by layer",
+    "filename_format": "{input_filename_base}_{filament_type[initial_tool]}_{print_time}.gcode",
+    "slicing_pipeline_plugin": [
+        "Vibration check"
+    ]
+}

@@ -4,9 +4,15 @@ After a fast corner the print head swings a little. In the print you see waves n
 cancel this if it knows how fast each axis swings (`M593`). This tool measures it: Marlin shakes the head,
 a sensor on the head feels the answer, and the Raspberry Pi calculates the values.
 
-This is for the person who sets the printer up. Do it once, and again after mechanical changes: new belts
-or belt tension, another hotend, fan or head plate. It takes about 30 minutes with mounting. The daily user
-needs none of it.
+There are two ways to use it. Both need the same sensor.
+
+| | Who starts it | What it does |
+| --- | --- | --- |
+| **Automatic** | The daily user | *Full calibration* from the menu of the touch screen: measures both axes and saves the values, about 7 minutes. *Quick check*: a tick in the slicer, before a print, 2 to 3 minutes. OctoPrint's plugin does the work (`../pi`), with `listener.py` from this folder |
+| **Command line** | The person who sets the printer up | `measure_shaping.py`: tests the sensor, shows every step, makes a chart and keeps the raw data. For the first time, and when something is unclear |
+
+Steps 1 to 4 are for the person who sets the printer up, once. A new full calibration is needed after mechanical
+changes: new belts or belt tension, another hotend, fan or head plate, or if the sensor was moved.
 
 > **Not tested on the real printer yet.** It was tested on a PC with a pretend printer and sensor. Stay next
 > to the printer, with a hand near the power switch. See [What is not confirmed](#what-is-not-confirmed).
@@ -22,14 +28,28 @@ the wrong instant can damage Marlin's acceleration limit. `../marlin/marlin.patc
 ## You need
 
 - An **ADXL345** board with SPI pins, for example a "GY-291". An ADXL343 works too.
-- Six wires, long enough to reach the head in the **back right corner** (about 1 m). Use twisted pairs, for
-  example from a network cable: each signal together with a GND or 3.3 V wire. Keep them away from motor cables.
+- Six wires, long enough to reach the head in the **back right corner** (about 1 m). Use twisted pairs: each signal
+  together with a GND or 3.3 V wire. Keep them away from motor cables. The wires bend with every move, for years.
+  So take **stranded, flexible** wire, for example from a soft network *patch* cable. The stiff network cable for walls has
+  solid wires and breaks.
 - Two M3 screws, or a printed bracket with screws. Tape and glue pads are too soft.
+- Cable ties, and a plug with a lock at the sensor (or solder the wires).
 
 ## 1. Mount the sensor
 
+The sensor **stays on for good**, also while printing. Otherwise there is no quick check. So:
+
+- **Not too hot.** The chip may get 85 °C at most. Keep it away from the heater block and out of the hot air under the
+  bed's edge. After the first long print, touch the board: if you cannot keep the finger on it, move it.
+- **Strain relief.** Fix the cable with a cable tie at the head, right next to the sensor, and again at the frame. The plug
+  must not carry any force. Let it run along the other head cables, but not twisted together with the motor cable.
+- **Look at the cable** now and then. A chafed 3.3 V wire that touches the frame can switch the Pi off, and with it the print.
+- Do not turn or move the sensor later. The quick check notices it and says "unclear" until the next full calibration.
+
+Where and how:
+
 - One sensor **on the print head** is enough. On this printer the head moves in X and in Y, the bed only in Z.
-- Screw it tightly to the metal head plate or the hotend block's holder, close to the nozzle. Not on a fan
+- Screw it tightly to the metal head plate, close to the nozzle but away from the heater. Not on a fan
   cover or a cable.
 - **Higher than the nozzle.** Sensor board, screws, plug and cable must be at least 5 mm higher than the nozzle
   tip. Nothing may hang near or under the BLTouch pin. Every measurement homes Z, and the probe stops the bed only
@@ -38,7 +58,9 @@ the wrong instant can damage Marlin's acceleration limit. `../marlin/marlin.patc
 - Any angle is fine. The tool finds the direction by itself.
 - The board's back must not touch metal. Use plastic washers.
 - Keep the left side of the head free. The BLTouch already touches the frame at X15.
-- Move the head by hand (motors off) to all corners. No cable may pull, and nothing may touch the frame.
+- Keep 5 mm around the BLTouch free, also when its pin is out, and do not put metal next to it.
+- Move the head by hand (motors off) to all corners, with the bed at the top and at the bottom. No cable may pull or
+  touch the bed, and nothing may touch the frame.
 
 ## 2. Connect the wires
 
@@ -57,7 +79,9 @@ INT1 and INT2 stay free. The screen's Wi-Fi wires on pins 6, 8 and 10 (GPIO14 an
 
 ## 3. Switch SPI on
 
-On the Pi:
+If you follow [../pi/README.md](../pi/README.md), its installer has done this step. The programs are then in
+`/opt/printer-shaper`, so write `cd /opt/printer-shaper` instead of `cd shaper` below. For the command line tool alone, on
+the Pi:
 
 ```
 sudo raspi-config nonint do_spi 0
@@ -82,7 +106,9 @@ sudo python3 measure_shaping.py --check-sensor
 Good: about 3200 samples per second (up to 5 % off is normal), 0 or few lost, gravity about 1 g, noise
 clearly below 0.1 g. The message names the wire or setting to check if something is wrong.
 
-## 5. Measure
+## 5. Measure from the command line
+
+This is the way with a chart. For the automatic way, go to [Automatic](#automatic-screen-and-slicer).
 
 Before: nobody prints, nozzle and bed are off and cold, the bed is empty. Then:
 
@@ -152,7 +178,45 @@ If something goes wrong while saving, the tool puts the old values back and says
 
 **Undo:** send `M593 F0`, then `M500`. That switches the shaper off for both axes.
 
-Then take the sensor and its cable off. SPI can stay on.
+The sensor and its cable stay on.
+
+The command line tool does **not** store what the quick check needs. So do the full calibration on the touch screen as well,
+and always as the last step. The quick check compares with that one.
+
+## Automatic: screen and slicer
+
+**Full calibration**, from the menu of the touch screen. Nothing prints, the heaters are off, the bed is empty. It uses the
+same sweep, the same calculation and the same limits as the command line tool. Both axes good: the values are set and
+saved, and the curves are stored for later checks. Otherwise nothing changes and the screen says why. If it does not work, use
+the command line tool: it shows more.
+
+**Quick check**, a tick in the slicer. After heating up, the head shakes for about 17 seconds per axis, only around the known
+frequency. The answer is one of these:
+
+| Answer | Meaning | What happens |
+| --- | --- | --- |
+| same | Within 3 % of the calibration | The saved values stay |
+| changed | Clear, and 3 to 15 % away | This and later prints use the new value. It is not saved for good |
+| unclear | Anything else | Nothing changes. If the screen says so every time, do a full calibration |
+
+A quick check never stops a print. Without a sensor or without a full calibration it is left out.
+
+What the quick check **can** tell:
+
+- if the frequency moved, for example by a belt that got looser. In the tests it was right within 0.3 % in 95 of 100 cases
+- that something is wrong with the measurement: sensor turned or loose, cable off, belt off, something rattles, a new second
+  resonance, lost samples. All of these end as "unclear". It cannot say for sure which one it is
+
+What it **cannot** tell:
+
+- anything outside its range of tones (about a quarter below to a third above the known frequency). A new resonance far away
+  stays unseen, and so does one that makes less than about a tenth of the ringing
+- values further away than 15 %. It sees them, but does not trust them
+- if the print is good. It knows nothing about extrusion, layers or loose Z parts
+- a small turn of the sensor (less than about 10 degrees). That does not disturb the result either
+- much about axes that swing in a complicated way, for example with a lot of friction. The full calibration says so. Then the quick
+  check is often unsure. The number `error` in the stored calibration tells how much, see
+  [../pi/README.md](../pi/README.md#how-good-is-the-calibration)
 
 ## Another sensor
 
@@ -179,12 +243,21 @@ the frequency. A normal spectrum would show false peaks. The tool compares the s
 driven at that moment. Gravity, overtones and noise drop out.
 
 **Result.** The head compared with the motor gives a curve, with strength and phase. The curve of one to four
-springs with weights is laid over it. That gives frequency, damping and share of each, also for a spring that hides
+springs with weights is laid over it. A slow spring with little damping swings on for seconds, longer than this simple curve
+expects. So before the tool believes in a second spring, it calculates the first one step by step (`track.py`). That gives frequency, damping and share of each, also for a spring that hides
 in the slope of another one or lies below the start of the sweep. The direction of the axis comes from the slow
 start of the sweep, where the head follows the motor. So rocking in another direction does not count.
 
 Marlin uses a ZV shaper: a second push after half a swing, `1 / (2 F)`. So `F` must be the frequency of the real, damped swing, and that is what you get. The
 present `M593` values do not disturb the test, because Marlin's test moves the motors directly.
+
+**The quick check** has no slow start in which the head follows the motor. So it takes the sensor's direction, the strength and
+the weaker springs from the full calibration, and looks for one spring only. It calculates how that spring swings during
+this very sweep, step by step from standstill, with the real motor steps of Marlin. It changes frequency, damping, strength
+and start time until strength *and* phase fit. The start time may be wrong by up to 0.3 seconds. Marlin also keeps a part of a step
+from the test before, and that changes the pattern of the steps. If the fit is not good, it tries eight such parts. Then it compares
+everything it knows with the calibration: gravity (turned?), direction, strength, how much of the shaking belongs to the tone,
+and above all what is left between curve and data. If more than 5 % is left, the answer is "unclear".
 
 **Lost samples.** The chip stores only 32 samples, 10 ms. The tool reads it every 3 ms or so. If the
 Pi is late, the chip says so ("overrun"). Each sample gets its time from the Pi's clock, so a gap stays a gap
@@ -201,8 +274,11 @@ shows it.
 | `printer.py` | Marlin and OctoPrint |
 | `sweep.py` | Marlin's sweep |
 | `analysis.py` | From data to values |
+| `track.py` | How a spring really swings during one sweep, step by step. For the other two |
+| `listener.py` | For OctoPrint's plugin: records and calculates one axis, says the result as JSON. Never talks to the printer |
+| `quick.py` | The quick check, and what the full calibration stores for it |
 | `chart.py` | The picture |
-| `tests/` | `cd tests`, then `python3 -m unittest`. About 5 minutes on a PC, much longer on the Pi |
+| `tests/` | `cd tests`, then `python3 -m unittest`. About 8 minutes on a PC, much longer on the Pi. `quick_statistics.py`: the quick check with many random printers. `pretend.py`: a pretend sensor for `listener.py` |
 
 Calculate an old measurement again, also on a PC: `python3 measure_shaping.py --replay results/<date>/X.csv.gz`
 
@@ -212,8 +288,21 @@ Run `python3 -m unittest test_linux` once on the Pi. It tests the parts that a W
 
 Tested on a PC with invented springs: frequency within 0.5 % and damping within 10 % (15 % below 0.03). With
 very light damping above 80 Hz the damping comes out a little high. In 150 random cases with two springs, no
-accepted result left more than 30 % of the ringing. Not tested, because only the real thing
-can show it:
+accepted result left more than 30 % of the ringing.
+
+The quick check was tried with 113 invented printers (25 to 80 Hz, damping 0.02 to 0.15, half of them with a second
+spring, fans on, start time up to 0.1 seconds wrong, a leftover part of a step in Marlin):
+
+| Case | Checks | Answer |
+| --- | --- | --- |
+| Moved less than 2.5 % | 173 | 0 times "changed", 7 times "unclear" |
+| Moved 3.5 to 14.5 % | 307 | 1 time "same", 19 times "unclear" |
+| Sensor turned or rattling, resonance far away, hardly any shaking | 565 | "unclear", except 3 times with the right value |
+| A new second resonance close by | 226 | 203 times "unclear". The other 23 values were at most 5.3 % wrong |
+
+Repeat it with `python3 quick_statistics.py --printers 120`.
+
+Not tested, because only the real thing can show it:
 
 - the real sensor on the real pins, and if the Pi keeps up while OctoPrint runs
 - the real USB port, and `M495` and `M496` on the real board
@@ -222,3 +311,6 @@ can show it:
 - how many peaks this printer really has. The limits for "unclear" are our choice and may be too strict. If a
   clean chart is refused, use the raw data to find out why
 - if the prints get better. Only step 7 shows that
+- how often the quick check is "unclear" on this printer. Real belts and wheels are less tidy than invented springs
+- how long the Pi calculates. From the PC's time: 5 to 15 seconds for a quick check, half a minute to three minutes for a full one
+- if the sensor stands the heat and the cable the bending over months

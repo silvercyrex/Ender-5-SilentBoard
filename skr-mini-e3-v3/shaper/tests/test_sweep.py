@@ -31,11 +31,11 @@ class SweepTest(unittest.TestCase):
 
     def test_same_as_second_copy(self):
         for args in ((60, 2, 15, 120, 30), (60, 5, 5, 100, 40), (30, 1, 15, 60, 20)):
-            sweep = Sweep(*args, keep_steps=True)
-            time = 0.0
+            sweep = Sweep(*args)
+            time, moved = 0.0, list(sweep.steps())
             for k, (duration, steps, freq, phase) in enumerate(marlin_blocks(*args)):
                 time += duration
-                self.assertEqual((sweep.move[k], sweep.freq[k]), (steps, freq))
+                self.assertEqual((moved[k], sweep.freq[k]), (steps, freq))
                 self.assertEqual(round(sweep.cycle[k] % 1 * TAU_FP) % TAU_FP, phase)
             self.assertAlmostEqual(sweep.duration, time, places=6)
             self.assertEqual(k + 1, len(sweep.time))

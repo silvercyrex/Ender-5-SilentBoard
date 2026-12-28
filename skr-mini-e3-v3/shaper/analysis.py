@@ -8,6 +8,9 @@
                 it: one for each resonance, also for those that make no clear peak.
   3. analyze()  does both, finds the exact start time, chooses the resonance that
                 rings most in a print, and judges the result.
+
+The curve of a spring here is a short formula. track.py calculates it through the whole sweep instead, for springs that
+swing on so long that the formula is not good enough.
 """
 
 import cmath
@@ -15,19 +18,17 @@ import math
 from array import array
 
 import adxl345
+from track import BINS, HOP, WINDOW, Several, Track, solve
 
 # Limits for a result we are willing to suggest
 LOWEST = 20.0           # Hz. SHAPING_MIN_FREQ in Configuration_adv.h: Marlin's memory is sized for it
-DAMPING = (0.015, 0.30)
+DAMPING = (0.012, 0.30)
 MOST_LEFT = 0.30        # part of the ringing that may stay because of other resonances
 EARLY = 1.25            # times the first frequency. Up to there the head should simply follow the motor
 FOLLOW = 0.7, 1.4       # head against motor at very low frequency. The chip itself may be 10 % off
 WORST = 0.12            # relative error of the calculated curve
+ROUGH = 0.015           # from here on it is worth to calculate the curve through the whole sweep, which takes a while
 EARLY_TURN = math.radians(40)       # phase error at the start of the sweep. Good springs: below 5 degrees
-
-BINS = 100              # per second
-WINDOW = 50             # bins, so half a second
-HOP = 10                # bins between two points of the curve
 
 
 class Response:
@@ -35,6 +36,7 @@ class Response:
 
     def __init__(self):
         self.freq, self.value, self.coverage, self.purity = [], [], [], []
+        self.number = []                    # samples in each bin
         self.across = []                    # shaking at right angles to the motor's direction
         self.direction = (0.0, 0.0, 0.0)    # of the motor's movement, on the sensor's axes
 
@@ -43,8 +45,12 @@ class Response:
         return [abs(v) for v in self.value]
 
 
-def respond(samples, sweep, start):
-    """Compare the head with the motor. start: when the sweep began, on the samples' clock."""
+def listen(samples, sweep, start):
+    """Compare the sensor with the motor's tone, for the sensor's three axes separately.
+
+    start: when the sweep began, on the samples' clock. Return (points, samples in each bin). A point is
+    (frequency, three complex numbers in g or None, coverage, power of everything).
+    """
     count = int(sweep.duration * BINS)
     sums = [array("d", bytes(8 * count)) for _ in range(6)]
     number, *power = [array("d", bytes(8 * count)) for _ in range(7)]
@@ -114,6 +120,12 @@ def respond(samples, sweep, start):
                           sum(w * sums[2 * j + 1][n] for w, n in zip(hann, span))) for j in range(3)]
         total = [sum(w * part[n] for w, n in zip(hann, span)) * scale ** 2 * weight / 2.0 for part in power]
         points.append((f, [v * scale for v in vector], weight / full, total))
+    return points, number
+
+
+def respond(samples, sweep, start):
+    """Compare the head with the motor. start: when the sweep began, on the samples' clock."""
+    points, number = listen(samples, sweep, start)
 
     # The sensor may sit at any angle. Find the direction in which the motor moves it.
     # Only the slow start of the sweep shows that: there the head follows the motor. Later
@@ -128,7 +140,13 @@ def respond(samples, sweep, start):
         axis = [sum(m * v for m, v in zip(row, axis)) for row in matrix]
         length = math.sqrt(sum(v * v for v in axis)) or 1.0
         axis = [v / length for v in axis]
+    result = along(points, sweep, axis)
+    result.number = number
+    return result
 
+
+def along(points, sweep, axis):
+    """The part of listen()'s points in one direction, compared with the motor. Return a Response."""
     result = Response()
     result.direction = tuple(axis)
     p, q, r = axis
@@ -136,14 +154,14 @@ def respond(samples, sweep, start):
     for f, vector, coverage, total in points:
         result.freq.append(f)
         # 1j: Marlin moves along a sine, and the acceleration is minus that sine
-        along = sum(v * a for v, a in zip(vector, axis)) if vector else 0j
-        rest = sum(abs(v - along * a) ** 2 for v, a in zip(vector, axis)) if vector else 0.0
-        result.value.append(along / (1j * sweep.drive(f)))
+        part = sum(v * a for v, a in zip(vector, axis)) if vector else 0j
+        rest = sum(abs(v - part * a) ** 2 for v, a in zip(vector, axis)) if vector else 0.0
+        result.value.append(part / (1j * sweep.drive(f)))
         result.across.append(math.sqrt(rest) / sweep.drive(f))
         result.coverage.append(min(coverage, 1.0))
         # The part of all shaking along the axis that belongs to the tone
-        everything = sum(t * part for t, part in zip(total, parts)) if total else 0.0
-        result.purity.append(abs(along) ** 2 / everything if everything > 0.0 else 0.0)
+        everything = sum(t * q for t, q in zip(total, parts)) if total else 0.0
+        result.purity.append(abs(part) ** 2 / everything if everything > 0.0 else 0.0)
     return result
 
 
@@ -239,25 +257,6 @@ def fit(freq, size, peak, octave):
     return Spring(math.exp(p), min(math.exp(q), 0.7), math.sqrt(max(0.0, gain + tilt)), octave), (low, high)
 
 
-def _solve(rows, right):
-    """Linear equations, by elimination. Changes its arguments."""
-    n = len(right)
-    for i in range(n):
-        best = max(range(i, n), key=lambda j: abs(rows[j][i]))
-        rows[i], rows[best], right[i], right[best] = rows[best], rows[i], right[best], right[i]
-        if rows[i][i] == 0.0:
-            raise ZeroDivisionError
-        for j in range(i + 1, n):
-            factor = rows[j][i] / rows[i][i]
-            if factor:
-                for k in range(i, n):
-                    rows[j][k] -= factor * rows[i][k]
-                right[j] -= factor * right[i]
-    for i in reversed(range(n)):
-        right[i] = (right[i] - sum(rows[i][k] * right[k] for k in range(i + 1, n))) / rows[i][i]
-    return right
-
-
 class Model:
     """Several springs side by side: what they do together, for strength and phase.
 
@@ -270,10 +269,15 @@ class Model:
     def __init__(self, springs, stiff=0.0, late=0.0):
         self.springs, self.stiff, self.late = springs, stiff, late
         self.error = 1e9            # relative, over the whole sweep
+        self.exact = None           # the better curve from track.py, if it was needed
 
     def value(self, f):
         return ((self.stiff + sum(s.share * s.shape(f) for s in self.springs))
                 * cmath.exp(-2j * math.pi * f * self.late))
+
+    def curve(self, freq):
+        """The best curve we have, without the error of the start time. freq: that of every point."""
+        return self.exact or [self.stiff + sum(s.share * s.shape(f) for s in self.springs) for f in freq]
 
     def _numbers(self):
         return [n for s in self.springs for n in (math.log(s.natural), math.log(s.damping), s.share)] + [
@@ -299,7 +303,7 @@ class Model:
             goal = [v * w * cmath.exp(2j * math.pi * f * late) for f, v, w in points]
             right = [sum((row[i].conjugate() * g).real for row, g in zip(rows, goal)) for i in range(size)]
             try:
-                share = _solve([line[:] for line in square], right)
+                share = solve([line[:] for line in square], right)
             except ZeroDivisionError:
                 continue
             miss = sum(abs(g - sum(part * h for part, h in zip(share, row))) ** 2 for row, g in zip(rows, goal))
@@ -341,7 +345,7 @@ class Model:
             before = best.error
             for _ in range(8):
                 try:
-                    change = _solve([[v * (1 + brake) + 1e-12 if i == j else v for j, v in enumerate(line)]
+                    change = solve([[v * (1 + brake) + 1e-12 if i == j else v for j, v in enumerate(line)]
                                      for i, line in enumerate(square)], right[:])
                 except ZeroDivisionError:
                     break
@@ -355,7 +359,37 @@ class Model:
         return best
 
 
-def springs_together(response, start, tops, octave, delay):
+def exactly(response, track, model):
+    """Calculate the spring that rings most through the whole sweep. Return the better Model, this one or a new one."""
+    main, *others = sorted(model.springs, key=lambda s: -s.ringing)
+    use = [i for i in range(15, len(response.freq), 2) if response.coverage[i] > 0.8]   # not the sudden start
+    if len(use) < 40 or main.damping >= 0.5:
+        return model
+    several = Several(track, response.freq, response.value, use, [(s.natural, s.damping, s.share) for s in others])
+    fit = several.leftover(several.fit().improve(
+        [math.log(main.natural), math.log(main.damping), main.share, model.stiff, model.late]))
+    if fit.error >= model.error:
+        return model
+    a, b, share, stiff, late = fit.numbers
+    better = Model([Spring(math.exp(a), math.exp(b), share, main.octave)] + others, stiff, late)
+    better.error, better.exact = fit.error, fit.curve()
+    return better
+
+
+def one_spring(model, points):
+    """Two springs at nearly the same frequency that pull against each other are only one, which the short formula
+    does not describe well. Return (Model, True if there was such a pair)."""
+    for a in model.springs:
+        pair = [b for b in model.springs if abs(math.log(b.natural / a.natural)) < 0.12]
+        if min(b.share for b in pair) < 0 < max(b.share for b in pair):
+            rest, big = [b for b in model.springs if b not in pair], max(pair, key=lambda b: abs(b.share))
+            tries = [Model(rest + [Spring(big.natural, part * big.damping, sum(b.share for b in pair), big.octave)],
+                           model.stiff, model.late).improve(points, 25) for part in (1.0, 0.6)]
+            return min(tries, key=lambda m: m.error), True
+    return model, False
+
+
+def springs_together(response, sweep, start, tops, delay):
     """Fit all springs at once, and look for springs that make no peak of their own.
 
     start, tops: the springs of the separate peaks, and where the peaks are. A well damped spring can hide in the
@@ -363,6 +397,7 @@ def springs_together(response, start, tops, octave, delay):
     delay: the start time was already moved by this much. With several springs that
     can be wrong, so we also try without it.
     """
+    octave = sweep.octave
     index = [i for i in range(len(response.freq)) if response.coverage[i] > 0.8]
     points = [(response.freq[i], response.value[i], 1.0 / (0.2 + abs(response.value[i]))) for i in index[::3]]
     if len(points) < 40:
@@ -375,20 +410,30 @@ def springs_together(response, start, tops, octave, delay):
     model = min((Model.shares(springs, points[::2], delays).improve(points, 25) for springs in (start, sharp)),
                 key=lambda m: m.error)
     low, high = points[0][0], points[-1][0]
+    # Before we look for more springs: does this one only swing on for longer than the short formula can tell?
+    track = Track(sweep, response.number) if model.error > ROUGH else None
+    if track and len(model.springs) == 1:
+        model = exactly(response, track, model)
     while len(model.springs) < 4 and model.error > 0.02:
         tries = []
         for natural in [0.75 * low, 1.3 * high] + [low * (high / low) ** (i / 6) for i in range(1, 6)]:
             more = model.springs + [Spring(natural, 0.1, 0.0, octave)]
             tries.append(Model.shares(more, points[::2], delays + [model.late]).improve(points[::2], 5))
         found = min(tries, key=lambda t: t.error).improve(points, 25)
+        found, pair = one_spring(found, points)
         if found.error > 0.7 * model.error:
             break
         model = found
+        if pair:
+            break
+    if track and not model.exact:
+        model = exactly(response, track, model)
     if sum(s.share for s in model.springs) + model.stiff < 0:
         model.stiff = -model.stiff
         for s in model.springs:
             s.share = -s.share
         response.value[:] = [-v for v in response.value]
+        model.exact = model.exact and [-v for v in model.exact]
     return model
 
 
@@ -501,7 +546,8 @@ def analyze(axis, samples, sweep, start):
 
     for _ in range(4):
         try:
-            response = result.response = respond(samples, sweep, start + result.delay)
+            moved = result.delay        # the response below belongs to this start time
+            response = result.response = respond(samples, sweep, start + moved)
         except ValueError as err:
             refuse(str(err) + ".")
             return result
@@ -518,10 +564,10 @@ def analyze(axis, samples, sweep, start):
             break
 
     model = result.model = springs_together(
-        response,
+        response, sweep,
         [found] + [fit(freq, size, i, sweep.octave)[0] for i in peaks[1:]],
-        [freq[i] for i in peaks or [highest]], sweep.octave, result.delay)
-    result.delay += model.late
+        [freq[i] for i in peaks or [highest]], moved)
+    result.delay = moved + model.late
     result.springs = sorted(model.springs, key=lambda s: -s.ringing)
     fitted = result.fit = result.springs[0]
     # The part of the curve that belongs to the chosen spring

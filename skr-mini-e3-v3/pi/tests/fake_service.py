@@ -5,6 +5,7 @@
 
 Networks: Home and Bad router (password: password1), Cafe (open),
 Office (not supported). Bad router gives no address. No real Wi-Fi is touched.
+A vibration calibration (SHAPE) takes 24 seconds and always ends well.
 """
 
 import argparse
@@ -49,7 +50,7 @@ class SocketPort:
 
 def make_service(port):
     clock = RealClock()
-    octoprint = FakeOctoPrint()
+    octoprint = FakeOctoPrint(clock=clock)
     guard = pw.PrintGuard(octoprint)
     return pw.Service(port, pw.JoinLogic(FakeBackend(clock, WORLD)), guard, octoprint,
                       lambda: print("the Pi would shut down now"), lambda: "ender5.local"), guard
@@ -59,6 +60,7 @@ def serve(port, stop):
     service, guard = make_service(port)
     threading.Thread(target=service.run_worker, args=(stop,), daemon=True).start()
     threading.Thread(target=guard.run, args=(stop,), daemon=True).start()
+    threading.Thread(target=service.calibration.run, args=(stop,), daemon=True).start()
     while not stop.is_set():
         data = port.read()
         if not data and isinstance(port, SocketPort):
@@ -66,6 +68,7 @@ def serve(port, stop):
         service.receive(data)
     stop.set()
     service.stop_worker()
+    service.calibration.wake()
 
 
 def main():

@@ -3,13 +3,14 @@
 
 Speaks the @W protocol (docs/PROTOCOL.md) on the GPIO serial port of a
 Raspberry Pi. It joins Wi-Fi networks through NetworkManager's D-Bus API,
-keeps OctoPrint from starting a print while the screen prints, and shuts the
-Pi down when asked.
+keeps OctoPrint from starting a print while the screen prints, passes the
+vibration calibration on to OctoPrint's plugin, and shuts the Pi down when asked.
 
 The parts are kept apart:
   1. Protocol        lines in and out, no hardware
   2. JoinLogic       what to do when joining works or fails, no hardware
   3. OctoPrint, PrintGuard   one print at a time
+     Calibration     the vibration calibration in OctoPrint's plugin
   4. Service         connects the parts and answers the screen
   5. NetworkManager  the real Wi-Fi backend (needs Linux and python3-jeepney)
   6. Start-up        serial port, power off, command line
@@ -84,8 +85,9 @@ def wipe(buffer):
 class Command:
     """One valid line from the screen."""
 
-    def __init__(self, word, ssid=None, password=None):
+    def __init__(self, word, ssid=None, password=None, wish=None):
         self.word = word
+        self.wish = wish            # "", "START" or "STOP", only for SHAPE
         self.ssid = ssid            # bytes, only for JOIN
         self.password = password    # Secret, or None for an open network
 
@@ -164,6 +166,8 @@ def parse_line(line):
             return Command(word.decode()) if not args else None
         if word == b"JOIN" and len(args) == 2:
             return _parse_join(*args)
+        if word == b"SHAPE" and args in ([], [b"START"], [b"STOP"]):
+            return Command("SHAPE", wish=b"".join(args).decode())
         return None
     finally:
         for part in [body] + args:
@@ -677,6 +681,126 @@ class PrintGuard:
         self._wake.set()
 
 
+class Calibration:
+    """Passes the screen's wishes on to OctoPrint's plugin "vibration_check".
+
+    The screen asks once per second and wants each answer within 2 seconds, so
+    this has its own thread. The plugin does the work and knows the state.
+    """
+
+    PATH = "/api/plugin/vibration_check"
+    TIMEOUT = 1.5           # s
+    KEEP = 60.0             # s to show why a START was refused here
+    PATIENCE = 10.0         # s to repeat the last answer if OctoPrint is slow
+
+    STATES = ("NONE", "IDLE", "HOMING", "SHAKING", "THINKING", "SAVING",
+              "DONE", "FAILED", "STOPPED")
+    ACTIVE = ("HOMING", "SHAKING", "THINKING", "SAVING")
+
+    def __init__(self, octoprint, guard, answer, clock=time.monotonic):
+        self.octoprint = octoprint
+        self.guard = guard
+        self.answer = answer        # function(state, axis, percent, x, y, code)
+        self.clock = clock
+        self._wishes = queue.Queue()
+        self._last = None           # (time, fields) of the last good answer
+        self._refused = None        # the same for a START that never got to the plugin
+        self._last_problem = None
+
+    # -- questions from the screen ------------------------------------------
+
+    def wish(self, wish):
+        """Called for each line. Never waits."""
+        if wish or self._wishes.empty():    # one waiting answer is enough
+            self._wishes.put(wish)
+
+    def run(self, stop):
+        while not stop.is_set():
+            self.run_one(timeout=15.0)
+
+    def run_one(self, timeout=0.0):
+        try:
+            wish = self._wishes.get(timeout=timeout) if timeout \
+                else self._wishes.get_nowait()
+        except queue.Empty:
+            return False
+        if wish is not None:
+            fields = []
+            if not run_safely(lambda: fields.extend(self.ask(wish))):
+                fields = self._none("NOOCTO")
+            self.answer(*fields)
+        return True
+
+    def wake(self):
+        self._wishes.put(None)
+
+    # -- the plugin ---------------------------------------------------------
+
+    @staticmethod
+    def _none(code):
+        return ["NONE", "-", 0, 0, 0, code]
+
+    def _failed(self, code):
+        fields = ["FAILED", "-", 0, 0, 0, code]
+        self._refused = self.clock(), fields
+        return fields
+
+    def ask(self, wish):
+        """Return the fields of the answer line."""
+        if wish == "START":
+            self._refused = None
+            if self.guard.held():       # the screen prints from its own stick
+                return self._failed("PRINTING")
+        if wish:
+            status, data = self._request("POST", {"command": wish.lower()})
+        else:
+            status, data = self._request("GET")
+        if status == 200 and data.get("state") in self.STATES:
+            fields = self._fields(data)
+            self._last = self.clock(), fields
+            if fields[0] in self.ACTIVE or wish:
+                self._refused = None
+            if self._refused and self.clock() - self._refused[0] < self.KEEP:
+                return self._refused[1]
+            return fields
+        if status in (200, 400, 404):   # OctoPrint runs, but without the plugin
+            return self._failed("NOPLUGIN") if wish == "START" else self._none("NOPLUGIN")
+        if status is None and self._last and self.clock() - self._last[0] < self.PATIENCE:
+            return self._last[1]        # it is only slow. It calculates, for example
+        return self._none("NOOCTO")
+
+    def _request(self, method, body=None):
+        """Return (status, data). Status None: no answer in time."""
+        try:
+            status, data = self.octoprint.request(method, self.PATH, body, timeout=self.TIMEOUT)
+            problem = None if status in (200, 400, 404) else "HTTP %d" % status
+        except OctoPrintError as err:
+            status, data, problem = None, {}, str(err)
+        if problem != self._last_problem:
+            self._last_problem = problem
+            if problem:
+                log.warning("the vibration plugin gave no answer: %s", problem)
+        return status, data
+
+    def _fields(self, data):
+        def number(name, factor, most):
+            value = data.get(name)
+            good = isinstance(value, (int, float)) and 0 <= value * factor <= most
+            return int(round(value * factor)) if good else 0
+
+        def word(name, pattern):
+            value = data.get(name)
+            return value if isinstance(value, str) and re.fullmatch(pattern, value) else "-"
+
+        return [data["state"], word("axis", "[XY]"), number("percent", 1, 100),
+                number("x", 10, 9999), number("y", 10, 9999), word("code", "[A-Z]{1,12}")]
+
+    def active(self):
+        """True if a calibration runs. Raises OctoPrintError if that is not known."""
+        status, data = self.octoprint.request("GET", self.PATH, timeout=self.TIMEOUT)
+        return status == 200 and data.get("state") in self.ACTIVE
+
+
 def run_safely(function, *args):
     """Run it and log a crash by type and line only, never the message."""
     try:
@@ -701,7 +825,7 @@ class Service:
     POWER_CHECK = 1.6       # s, POWEROFF must be answered within 2 s
 
     def __init__(self, port, logic, guard, octoprint, power_off, host_name,
-                 sleep=time.sleep):
+                 sleep=time.sleep, clock=time.monotonic):
         self.port = port
         self.logic = logic
         self.guard = guard
@@ -709,6 +833,9 @@ class Service:
         self.power_off = power_off      # function, shuts the Pi down
         self.host_name = host_name      # function, returns "ender5.local"
         self.sleep = sleep
+        self.calibration = Calibration(octoprint, guard,
+                                       lambda *fields: self.send("SHAPE", *fields),
+                                       clock)
         self.reader = LineReader()
         self._write_lock = threading.RLock()
         self._jobs = queue.Queue()
@@ -758,6 +885,8 @@ class Service:
             self.guard.free()
         elif word == "POWEROFF":
             self._start_power_off()
+        elif word == "SHAPE":
+            self.calibration.wish(command.wish)
         else:
             self._start_job(command)
 
@@ -869,9 +998,14 @@ class Service:
     def _power_off(self):
         try:
             answer = []
-            check = threading.Thread(
-                target=lambda: answer.append(self.octoprint.state(self.POWER_CHECK)),
-                daemon=True)
+
+            def look():
+                state = self.octoprint.state(self.POWER_CHECK)
+                if state == READY and self.calibration.active():
+                    state = "calibrating"
+                answer.append(state)
+
+            check = threading.Thread(target=run_safely, args=(look,), daemon=True)
             check.start()
             check.join(self.POWER_CHECK)
             state = answer[0] if answer else UNSURE
@@ -1416,6 +1550,11 @@ def check(octoprint, device):
         DENIED: "refuses the API key",
         UNSURE: "gave no clear answer",
     }.get(state, "answers, state: " + state))
+    if state in (CLOSED, CONNECTING, READY, PRINTING):
+        fields = Calibration(octoprint, PrintGuard(octoprint), None).ask("")
+        print("     vibration check: %s" % {
+            "NOPLUGIN": "not installed", "NOSENSOR": "installed, but the sensor port is off",
+        }.get(fields[-1], "installed"))
     return 0 if good else 1
 
 
@@ -1444,13 +1583,15 @@ def main():
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: stop.set())
     threads = [threading.Thread(target=service.run_worker, args=(stop,), daemon=True),
-               threading.Thread(target=guard.run, args=(stop,), daemon=True)]
+               threading.Thread(target=guard.run, args=(stop,), daemon=True),
+               threading.Thread(target=service.calibration.run, args=(stop,), daemon=True)]
     for thread in threads:
         thread.start()
     log.info("ready")
     while not stop.is_set():
         service.receive(port.read())
     service.stop_worker()
+    service.calibration.wake()
     guard.wake()
     for thread in threads:
         thread.join(3.0)

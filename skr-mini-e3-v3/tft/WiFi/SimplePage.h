@@ -28,6 +28,8 @@ void pageOpen(const char * title, const char * const * buttons, uint8_t count,
 // Nothing happens if this text is already on the screen
 void pageSetText(const char * text);
 
+const char * pageGetText(void);  // for the tests
+
 uint16_t pageGetKey(void);
 
 #ifdef __cplusplus

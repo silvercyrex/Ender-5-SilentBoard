@@ -1,7 +1,7 @@
 #include "WiFiLink.h"
 #include <string.h>
 
-#define MAX_FIELDS 6
+#define MAX_FIELDS 7
 
 static WIFI_INFO info;
 const WIFI_INFO * const wifiInfo = &info;
@@ -19,7 +19,34 @@ static bool watching = false;
 static bool isBusy = false;
 static bool wipePending = false;
 
+// the vibration test
+typedef enum {QUESTION_NONE = 0, QUESTION_STATE, QUESTION_START, QUESTION_STOP} QUESTION;
+
+static struct
+{
+  QUESTION open;        // asked and not answered yet
+  uint32_t askTime;     // when it was sent
+  uint32_t heardTime;   // last answer
+  uint32_t startTime;   // when the user pressed Start, later when the Pi took it
+  uint32_t stopTime;    // when the user pressed Stop
+  uint32_t stopSent;
+  uint8_t missed;       // unanswered questions in a row
+  bool watching;
+  bool answered;        // since the page was opened
+  bool known;           // the Pi knows this question
+  bool old;             // the Pi answers other questions, but not this one
+  bool start;           // START must be sent
+  bool lookFirst;       // the answer to START was lost, look if it runs before START is sent again
+  bool beginning;       // the Pi took START, but does not run yet
+  bool stop;            // STOP must be sent until it has ended
+  bool skipAnswer;      // the next answer belongs to the question before STOP
+} shape;
+
+static uint32_t lastHeard = 0;     // when the last good line came
+
 static const char * const stateWords[] = {"", "OFF", "IDLE", "JOINING", "OK", "BADPASS", "NOTFOUND", "NOADDR", "FAIL", "BUSY", "BYE"};
+static const char * const shapeWords[] = {"", "NONE", "IDLE", "HOMING", "SHAKING", "THINKING", "SAVING", "DONE", "FAILED", "STOPPED"};
+static const char * const shapeCodes[] = {"-", "NOPLUGIN", "NOOCTO", "NOPRINTER", "NOSENSOR", "HOT", "PRINTING", "UNCLEAR", "LOST", "PRINTER", "NOQUICK", "INTERNAL"};
 
 void wifiLinkErase(void * data, uint16_t len)
 {
@@ -123,7 +150,8 @@ void wifiLinkInit(const WIFI_LINK_IO * linkIo)
 {
   io = linkIo;
   memset(&info, 0, sizeof(info));
-  taskTime = lastPoll = lastBusy = 0;
+  memset(&shape, 0, sizeof(shape));
+  taskTime = lastPoll = lastBusy = lastHeard = 0;
   tries = missed = 0;
   inContact = sentAnything = joiningSeen = watching = isBusy = wipePending = false;
 }
@@ -138,6 +166,153 @@ WIFI_CONTACT wifiLinkContact(void)
 void wifiLinkWatch(bool on)
 {
   watching = on;
+}
+
+//
+// The vibration test. Its questions run beside the tasks for the Wi-Fi
+//
+
+static void askShape(QUESTION question)
+{
+  shape.open = question;
+  shape.askTime = io->getMs();
+  sendLine(question == QUESTION_START ? "SHAPE START" : question == QUESTION_STOP ? "SHAPE STOP" : "SHAPE", NULL, NULL);
+}
+
+void wifiLinkShapeWatch(bool on)
+{
+  if (!io || on == shape.watching) return;
+
+  shape.watching = on;
+
+  if (on)
+  {
+    info.shape.state = SHAPE_UNKNOWN;
+    shape.answered = shape.old = false;
+    shape.missed = 0;
+    shape.askTime = io->getMs() - SHAPE_POLL_MS;  // ask now
+  }
+}
+
+SHAPE_LINK wifiLinkShapeLink(void)
+{
+  if (shape.answered && shape.missed < 3) return SHAPE_LINK_OK;  // one lost line is no reason to alarm anybody
+  if (shape.old) return SHAPE_LINK_OLD;
+  if (shape.missed < 2) return SHAPE_LINK_WAIT;
+
+  return (wifiLinkContact() == WIFI_CONTACT_STARTING) ? SHAPE_LINK_STARTING : SHAPE_LINK_SILENT;
+}
+
+uint32_t wifiLinkShapeSilence(void)
+{
+  return io ? io->getMs() - shape.heardTime : 0;
+}
+
+bool wifiLinkShapeRuns(void)
+{
+  return info.shape.state >= SHAPE_HOMING && info.shape.state <= SHAPE_SAVING;
+}
+
+void wifiLinkShapeStart(void)
+{
+  if (!io) return;
+
+  shape.start = true;
+  shape.lookFirst = shape.beginning = shape.stop = shape.skipAnswer = false;
+  shape.startTime = shape.heardTime = io->getMs();
+}
+
+void wifiLinkShapeStop(void)
+{
+  if (!io) return;
+
+  shape.skipAnswer = (shape.open != QUESTION_NONE);  // do not wait for that answer, but it comes first
+  shape.start = shape.beginning = false;
+  shape.stop = true;
+  shape.stopTime = shape.stopSent = io->getMs();
+  askShape(QUESTION_STOP);
+}
+
+bool wifiLinkShapeStarting(void)
+{
+  return shape.start || shape.beginning;
+}
+
+bool wifiLinkShapeStopping(void)
+{
+  return shape.stop;
+}
+
+static void shapeTick(uint32_t now)
+{
+  if (shape.start && now - shape.startTime >= SHAPE_START_MS) shape.start = false;
+  if (shape.beginning && now - shape.startTime >= SHAPE_BEGIN_MS) shape.beginning = false;
+  if (shape.stop && now - shape.stopTime >= SHAPE_STOP_MS) shape.stop = false;
+
+  if (shape.open != QUESTION_NONE)
+  {
+    if (now - shape.askTime < WIFI_ANSWER_MS) return;
+
+    // no answer. If the Pi has answered something else meanwhile, it does not know this question
+    if (shape.missed < 255) shape.missed++;
+    if (!shape.known && shape.missed >= 2 && now - lastHeard <= now - shape.askTime) shape.old = true;
+    if (shape.open == QUESTION_START) shape.lookFirst = true;
+
+    shape.open = QUESTION_NONE;
+    shape.skipAnswer = false;
+  }
+
+  if (shape.stop && now - shape.stopSent >= WIFI_ANSWER_MS)
+  {
+    shape.stopSent = now;
+    askShape(QUESTION_STOP);
+  }
+  else if (shape.start && !shape.lookFirst)
+  {
+    askShape(QUESTION_START);
+  }
+  else if ((shape.watching || shape.start || shape.stop) && now - shape.askTime >= SHAPE_POLL_MS)
+  {
+    askShape(QUESTION_STATE);
+  }
+}
+
+static void handleShape(const SHAPE_INFO * news)
+{
+  info.shape = *news;
+  shape.heardTime = io->getMs();
+  shape.answered = shape.known = true;
+  shape.old = false;
+  shape.missed = 0;
+
+  if (shape.skipAnswer)  // the answer to STOP is still on its way
+  {
+    shape.skipAnswer = false;
+    return;
+  }
+
+  bool runs = wifiLinkShapeRuns();
+
+  if (shape.start)
+  {
+    if (shape.open == QUESTION_START)
+    {
+      shape.start = false;
+      shape.beginning = true;
+      shape.startTime = shape.heardTime;
+    }
+    else if (runs)  // only the answer to START was lost
+    {
+      shape.start = false;
+    }
+
+    shape.lookFirst = false;
+  }
+
+  if (runs || news->state == SHAPE_FAILED || news->state == SHAPE_NONE) shape.beginning = false;
+  if (!runs && news->state != SHAPE_NONE) shape.stop = false;  // "NONE" may only mean that OctoPrint was too slow
+
+  shape.open = QUESTION_NONE;
 }
 
 void wifiLinkTick(void)
@@ -156,13 +331,18 @@ void wifiLinkTick(void)
     sendLine("BUSY", NULL, NULL);
   }
 
+  shapeTick(now);
+
   switch (info.task)
   {
     case WIFI_TASK_NONE:
     {
       // ask again and again until the Pi has started, later only while somebody looks at a Wi-Fi screen
-      bool wanted = watching || (!inContact && now < WIFI_STARTUP_MS);
+      bool unsure = shape.watching && shape.missed > 0;  // is the Pi there at all?
+      bool wanted = watching || unsure || (!inContact && now < WIFI_STARTUP_MS);
       uint32_t pause = (inContact && info.state != WIFI_JOINING && missed == 0) ? WIFI_POLL_MS : WIFI_RETRY_MS;
+
+      if (unsure) pause = WIFI_ANSWER_MS;
 
       if (wanted && info.state != WIFI_BYE && (!sentAnything || now - lastPoll >= pause))
       {
@@ -294,14 +474,14 @@ void wifiLinkClearResult(void)
   info.lastTask = WIFI_TASK_NONE;
 }
 
-static bool readNumber(const char * s, uint8_t max, uint8_t * value)
+static bool readNumber(const char * s, uint16_t max, uint16_t * value)
 {
   uint16_t v = 0;
   uint8_t digits = 0;
 
   for (; *s; s++)
   {
-    if (*s < '0' || *s > '9' || ++digits > 3) return false;
+    if (*s < '0' || *s > '9' || ++digits > 4) return false;
     v = v * 10 + (*s - '0');
   }
 
@@ -509,7 +689,7 @@ void wifiLinkReceive(const char * line, uint16_t len)
   }
   else if (strcmp(word, "AP") == 0)
   {
-    uint8_t n, signal, security;
+    uint16_t n, signal, security;
     char name[WIFI_NAME_LEN + 1];
 
     if (count != 5 || !readNumber(field[1], WIFI_MAX_APS - 1, &n) || !readNumber(field[2], 100, &signal)
@@ -519,7 +699,7 @@ void wifiLinkReceive(const char * line, uint16_t len)
   }
   else if (strcmp(word, "END") == 0)
   {
-    uint8_t n;
+    uint16_t n;
 
     if (count != 2 || !readNumber(field[1], WIFI_MAX_APS, &n)) return;
 
@@ -567,10 +747,33 @@ void wifiLinkReceive(const char * line, uint16_t len)
       info.revision++;
     }
   }
+  else if (strcmp(word, "SHAPE") == 0)
+  {
+    SHAPE_INFO news;
+    uint8_t state = SHAPE_NONE;
+    uint8_t code = SHAPE_CODE_NONE;
+    uint16_t percent;
+
+    if (count != 7 || strlen(field[2]) != 1 || !strchr("XY-", field[2][0]) || !readNumber(field[3], 100, &percent)
+        || !readNumber(field[4], 9999, &news.x) || !readNumber(field[5], 9999, &news.y)) return;
+
+    while (state <= SHAPE_STOPPED && strcmp(field[1], shapeWords[state]) != 0) state++;
+    if (state > SHAPE_STOPPED) return;
+
+    while (code < SHAPE_CODE_INTERNAL && strcmp(field[6], shapeCodes[code]) != 0) code++;
+
+    news.state = (SHAPE_STATE) state;
+    news.code = (SHAPE_CODE) code;
+    news.axis = field[2][0];
+    news.percent = percent;
+    handleShape(&news);
+  }
   else
   {
     return;  // unknown word
   }
+
+  lastHeard = io->getMs();
 
   missed = 0;
 

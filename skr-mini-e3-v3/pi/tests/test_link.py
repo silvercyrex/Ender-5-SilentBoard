@@ -49,6 +49,12 @@ class Link(unittest.TestCase):
         self.assertEqual(self.hear(1), "STATE JOINING")
         self.assertEqual([self.hear(40) for _ in range(4)], [
             "STATE OK", "SSID 486F6D65", "IP 192.168.1.77", "NAME ender5.local"])
+        self.say("SHAPE")
+        self.assertEqual(self.hear(2), "SHAPE IDLE - 0 0 0 -")
+        self.say("SHAPE START")
+        self.assertEqual(self.hear(2), "SHAPE HOMING X 0 0 0 -")
+        self.say("SHAPE STOP")
+        self.assertEqual(self.hear(2), "SHAPE STOPPED - 0 0 0 -")
         self.say("FORGET")
         self.assertEqual(self.hear(5), "STATE IDLE")
         self.say("POWEROFF")
