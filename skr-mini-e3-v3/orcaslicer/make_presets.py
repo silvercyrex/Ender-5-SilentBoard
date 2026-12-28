@@ -21,6 +21,8 @@ ZIP_NAME = NEW + " - OrcaSlicer presets.zip"
 
 ANCHOR = "; VIBRATION_CHECK_HERE"
 PLUGIN = "Vibration check"  # get_name() in vibration_check.py
+# Pictures of the model in each file. The screen reads the first one from a USB stick, the Pi makes its own from the second
+THUMBNAILS = "176x176/QOI, 300x300/PNG"
 NOTES = ("Creality Ender 5, BTT SKR Mini E3 V3.0 board with TMC2209 drivers, Marlin 2.1.3, BTT TFT35 touch screen, "
          "Raspberry Pi with OctoPrint, BLTouch with a saved bed mesh, direct extruder plate, original hotend: "
          "never above 240 C. The line VIBRATION_CHECK_HERE in the start G-code belongs to the plugin "
@@ -44,9 +46,12 @@ def convert(text):
     if kind == "machine":
         preset["machine_start_gcode"] = with_anchor(preset["machine_start_gcode"])
         preset["printer_notes"] = NOTES
+        preset["thumbnails"] = THUMBNAILS
     elif kind == "process":
         # No "plugins" entry on purpose. With it, OrcaSlicer refuses to slice on a PC without the plugin.
         preset["slicing_pipeline_plugin"] = [PLUGIN]
+        # Marks where each part begins and ends (M486), so that the screen can leave out a part that has come loose
+        preset["exclude_object"] = "1"
     elif kind == "filament":
         # OrcaSlicer's own way to make the number of a new filament
         preset["filament_id"] = "P" + hashlib.md5(preset["name"].encode()).hexdigest()[:7]

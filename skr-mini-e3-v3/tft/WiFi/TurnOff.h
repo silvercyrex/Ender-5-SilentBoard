@@ -37,6 +37,7 @@ typedef struct
   int16_t nozzle;      // nozzle temperature
   bool heating;        // the nozzle or the bed has a target
   bool working;        // the printer moves or is busy
+  bool fault;          // the red page of a fault is open: no waiting for a cool nozzle, only for the Pi
 } TURN_OFF_INPUT;
 
 // "heatersOff" is called when the heaters must go off
@@ -45,8 +46,8 @@ TURN_OFF_STATE turnOffStep(const TURN_OFF_INPUT * in);
 uint16_t turnOffSecondsLeft(uint32_t now);  // for TURN_OFF_BLIND and TURN_OFF_WAITING
 void turnOffCancel(void);
 
-void menuTurnOff(void);   // in TurnOffMenu.c
-void turnOffAsk(void);
+// in UI/PageOff.c
+void turnOffLoop(void);  // called in wifiPortLoop()
 
 #ifdef __cplusplus
 }

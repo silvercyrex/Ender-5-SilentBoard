@@ -7,7 +7,8 @@ What the Pi does:
 
 - **OctoPrint** receives files from OrcaSlicer and prints them over USB.
 - **printer-wifi**, our small service, answers the touch screen over three wires. It joins Wi-Fi
-  networks, keeps OctoPrint quiet while the screen prints from a USB stick, and shuts the Pi down.
+  networks, shows OctoPrint's files with a picture of each model, starts and deletes them, keeps OctoPrint quiet
+  while the screen prints from a USB stick, and shuts the Pi down.
 - **Vibration check**, our OctoPrint plugin, measures with a sensor on the print head how much the head swings. A
   short check before a print, or a full calibration from the touch screen. See [Vibration check](#vibration-check).
 
@@ -59,6 +60,13 @@ scp -r pi pi@ender5.local:printer-pi
 scp -r shaper pi@ender5.local:printer-pi
 ```
 
+If `build.ps1` has made the folder `output`, there is a ready copy without the tests. Then use this instead, from inside `output\Pi`:
+
+```
+ssh pi@ender5.local rm -rf printer-pi
+scp -r printer-pi pi@ender5.local:
+```
+
 The first line removes an older copy. Without it, `scp` puts the new folder *into* the old one, and the old program would be
 installed again.
 
@@ -72,7 +80,8 @@ about the printer's size, the installer sets them later.
 
 ### 5. Update OctoPrint
 
-*Settings > Software Update*. This setup was checked against the source of OctoPrint 2.0.3.
+*Settings > Software Update*. You need **2.0.3 or newer**: with 1.x there are no pictures on the screen, and *Pause* is not safe. This setup was
+checked against the source of 2.0.3.
 
 ### 6. Install the screen plugin
 
@@ -141,7 +150,8 @@ sudo reboot
 After the restart, shut the Pi down with `sudo poweroff`, switch everything off and connect the three
 wires to the screen. Mount and connect the vibration sensor now too: section 8 of
 [../docs/WIRING.md](../docs/WIRING.md). Switch on again and run the installer once more. It ends with a self-test. No
-line may say `BAD`.
+line may say `BAD`. *Clock: not known yet* is normal in the first minute after a start. If it stays so although the Pi is in a
+network, the screen shows no clock and no "Ready at". See [What is not confirmed](#what-is-not-confirmed).
 
 Then test the sensor. Nothing moves:
 
@@ -158,6 +168,8 @@ Do this on every computer that will be used:
 - Steps 1 and 2 of [../orcaslicer/README.md](../orcaslicer/README.md): the box *Quick vibration check*, and the settings
   from `Ender 5 Touch - OrcaSlicer presets.zip`. As printer choose **Ender 5 Touch 0.4 nozzle**. "Ender 5 BLTouch" is for the
   old board and never does a vibration check.
+- **Import them again after every update of this project.** The pictures of the models are switched on there. A file that was
+  sliced with older settings has none, and the screen shows a neutral drawing.
 - Then open the connection settings of this printer:
 - Connection type *Octo/Klipper*
 - Address `http://ender5.local`. Use the name, not the number: the number changes with the network.
@@ -167,21 +179,25 @@ Do this on every computer that will be used:
 
 Stay at the printer. Use a small test part, and for test 3 a flat part of at least 150 x 150 mm.
 
+First press only **Upload** in OrcaSlicer. The file must appear on the screen under *Print* within about 10 seconds, with its
+picture, name and time. Send a second one and delete it on the screen. Then start the first one **on the screen**: it asks if
+the bed is empty, and then the print must begin within about 10 seconds. Stop it again.
+
 1. **Upload and print** from OrcaSlicer. The screen must switch to the printing page and the
    printer must warm up. When the print has ended, wait 3 minutes: the head must move freely by hand.
 2. **Pause** on the screen. The nozzle pulls back 2 mm of filament, the bed moves 20 mm **down**, the
-   head goes to X26 Y220. **Resume**: it heats, pushes out filament and goes back to the same spot.
+   head goes to X26 Y220. **Go on**: it heats, pushes out filament and goes back to the same spot.
 3. **Pause in long lines.** Pause while it fills the first layer of the flat part. The printer first
    finishes the moves it has planned. That can take a minute. Then it must park as in test 2. Wait **more
-   than 10 minutes**: Marlin switches the nozzle off. Resume must heat it up again before it goes back.
+   than 10 minutes**: Marlin switches the nozzle off. *Go on* must heat it up again before it goes back.
 4. **Stop** on the screen. Heaters off, bed down, head parked. The bed must not sink afterwards.
 5. **Pause and stop during the warm-up.** The head must never push against the frame.
    - Switch the printer off and on, start a print, stop it while the bed heats. The head stays.
-   - Press *Home*, wait more than 2 minutes and push the head to the front left by hand. Start a print
+   - Press *More > For the helper > Move*, the house, *Everything home*. Wait more than 2 minutes and push the head to the front left by hand. Start a print
      and stop it while the bed heats. The head must stay where it is. If it moves, the firmware is the
      wrong one, see [Start, pause and resume](#start-pause-and-resume).
    - Start a print and press *Pause* in the first seconds. After that, nothing may start to heat or move
-     until you press *Resume*. Then the print must go on.
+     until you press *Go on*. Then the print must go on.
    - Pause in long lines as in test 3, and press *Stop* before the head has parked. Both heaters must go
      off. After 3 minutes the head must move freely by hand.
 6. **Stop during the warm-up of a resume.** Pause, wait more than 10 minutes, resume, and press *Stop*
@@ -195,7 +211,7 @@ Stay at the printer. Use a small test part, and for test 3 a flat part of at lea
 9. **Wi-Fi**: enter a wrong password on purpose. The screen must say so, and the Pi must return to the
    old network. Then join the right network.
 10. **Turn off.** During an OctoPrint print the screen must offer no *Turn off*. Then, without a print and with a hot
-    nozzle, press *Turn off* twice, and start a print in OctoPrint while the screen says *Cooling*. The screen must
+    nozzle, press *Turn off* twice, and start a print in OctoPrint while the screen says *Wait, it is still hot*. The screen must
     change to the printing page, and the Pi must stay on. After that print, *Turn off* must shut down the Pi.
 11. Switch the printer off and on. The Pi must be back on the network by itself.
 12. Search the logs for the password you typed. Put a space before the command, so that it is not saved:
@@ -203,7 +219,7 @@ Stay at the printer. Use a small test part, and for test 3 a flat part of at lea
 
 With the sensor on the print head, also test the [vibration check](#vibration-check):
 
-13. **Full calibration** from the screen's menu (*Menu > Settings > Machine > Vibration*), with a cold printer. Watch the first homing with a hand near the power
+13. **Full calibration** from the screen (*More > For the helper > Vibration test*), with a cold printer. Watch the first homing with a hand near the power
     switch. At the end the screen must show two frequencies. `M593` in OctoPrint's terminal must show the same ones.
     Then look how well the measurement fits, see [How good is the calibration?](#how-good-is-the-calibration)
 14. Start it again and press **Stop** while it shakes. The shaking must end within a second or two. Then, before any homing,
@@ -212,15 +228,15 @@ With the sensor on the print head, also test the [vibration check](#vibration-ch
 15. Start it again, and send a print from OrcaSlicer while it shakes. The shaking must end, then the print must start
     from its beginning.
 16. **Quick check**: print with the box ticked in OrcaSlicer. After the warm-up the head shakes twice, then the print
-    goes on with homing. Print again and press **Pause** while it shakes, then *Resume*. Print again and press **Stop**.
+    goes on with homing. Print again and press **Pause** while it shakes, then *Go on*. Print again and press **Stop**.
 17. Unplug the sensor (Pi switched off) and print with the box ticked. The print must start without the check.
 
 ### 12. Make the spare card, before any home Wi-Fi is saved
 
-1. Finish all other work first, also step 8 of [../docs/FIRST-START.md](../docs/FIRST-START.md) and the full vibration
+1. Finish all other work first, also steps 8 and 9 of [../docs/FIRST-START.md](../docs/FIRST-START.md) and the full vibration
    calibration. The spare card then has its result too. After this step the Pi is offline.
-2. On the screen: *Menu > Wi-Fi > Forget*.
-3. On the screen: *Menu > Turn off*. Then switch off and take the card out.
+2. On the screen: *More > Wi-Fi*, then the bin at the top right.
+3. On the screen: *More > Turn off*. Then switch off and take the card out.
 4. On your PC, copy the whole card to an image file and write that image to the second card.
 5. Start the printer once with the spare card, to see that it works.
 6. Label it *Spare card for the printer* and keep it with the printer.
@@ -231,7 +247,7 @@ matters to you. Delete the image file on your PC when you are done. It holds the
 
 ### 13. At the printer's new home
 
-1. On the screen: *Menu > Wi-Fi > Networks*, tap the name, type the password.
+1. On the screen: *More > Wi-Fi*, tap the name, type the password.
 2. The screen shows *Connected* and `ender5.local`.
 3. On each computer: open `http://ender5.local`, then send a real print from OrcaSlicer.
 4. If you can, tell the router to always give the Pi the same address.
@@ -240,9 +256,9 @@ Do not forward OctoPrint to the internet.
 
 ## Update
 
-When this project has changed: do step 3 and step 8 again. When nobody prints, restart OctoPrint once
-(`sudo systemctl restart octoprint`). The stored calibration and all settings stay. If the folder `tft` has changed too, also put
-the new firmware on the screen, see [../tft/README.md](../tft/README.md).
+Screen, printer board and Pi belong together. The whole order, with the copy of the printer's settings before and after, is in "Update later" of
+[../docs/FIRST-START.md](../docs/FIRST-START.md). The Pi's part: do step 3 and step 8 again. When nobody prints, restart OctoPrint once
+(`sudo systemctl restart octoprint`). The stored calibration and all settings stay. In OrcaSlicer import the settings again (step 10).
 
 ## If something goes wrong
 
@@ -253,7 +269,9 @@ the new firmware on the screen, see [../tft/README.md](../tft/README.md).
 | The Wi-Fi page says it is not answering, also after 10 minutes | Let the nozzle cool, switch off, put in the spare card, join the Wi-Fi again |
 | No Pi at all | Print from a USB stick in the screen. That works without the Pi |
 | OctoPrint stays *Offline* | Is the printer on, and the USB cable in? Press *Connect* in OctoPrint. After a board swap, run the installer again |
-| *Resume* stops the print | OctoPrint did not get the position at pause and the nozzle was already off. Going on cold would tear the part off. Start again |
+| *Go on* stops the print | OctoPrint did not get the position at pause and the nozzle was already off. Going on cold would tear the part off. Start again |
+| *Print* on the screen shows no files, or says that the Wi-Fi part is not working | Run the self-test below. It tells what is missing and how many files there are |
+| A file has no picture | Slice it again with the settings from step 10. In OctoPrint 1.x there are none |
 | *Turn off* is always refused | OctoPrint is printing or paused, hangs, or refuses the key |
 
 After using the spare card, make a new one. Sudden power loss can damage a card, so always use *Turn off*
@@ -267,7 +285,7 @@ sudo journalctl -u printer-wifi                          # what the service did 
 sudo python3 /opt/printer-wifi/printer_wifi.py --check    # self-test
 ```
 
-The log never contains passwords, network names or keys. It is in RAM and gone after a restart.
+The log never contains passwords, network names, keys or names of files. It is in RAM and gone after a restart.
 
 ## How it works
 
@@ -277,13 +295,26 @@ saved and the old ones are deleted. The old ones are deleted only when the new o
 the card, so a power cut right after *Connected* does not lose both. If anything fails, the new settings
 are removed and the old network is started again. So exactly one network is saved at a time.
 
-**One print at a time.** While the screen prints from a USB stick or SD card it sends `BUSY`. The service then
+**Files and pictures.** The screen asks every 5 seconds how things are. Only then the service asks OctoPrint: every 5 seconds what
+it does, every 10 seconds if there are other files (every minute while it prints). The screen never gets a path, only a number of
+8 digits that is made from path, date and size. So a page that is out of date cannot start another file: before a start and before a
+delete, the service looks at this file in OctoPrint again. OctoPrint says "yes" to a start even if nothing begins, so the service looks
+until the print really runs. If the screen repeats its question, it gets the same answer again and nothing starts twice.
+
+OrcaSlicer writes a picture with 300 x 300 points into each file, OctoPrint takes it out, and `picture.py` makes two small ones with 15
+colours: one for the list and one for the print. Those of the six newest files are ready before somebody looks. They are only in RAM. The screen
+keeps the ones it has seen in its own memory. A picture comes from outside and the service runs as root, so it is read in plain
+Python with fixed limits. A broken one only means: no picture.
+
+**The clock.** The Pi has none that runs without power. The service tells the time only after the Pi got it from the internet.
+
+**One print at a time.** While the screen prints from a USB stick, or measures, tunes or changes filament, it sends `BUSY`. The service then
 disconnects OctoPrint from the printer through OctoPrint's own API and checks this every 2 seconds. An
 offline OctoPrint stores uploads but cannot start them. It is connected again after `FREE`, or after 60
 seconds without `BUSY`, also if the screen or a person had disconnected it. A small gap remains: when OctoPrint restarts, it connects by itself and could
 start a print in the seconds before the next check. The service then stops that print by disconnecting.
 
-**Turn off.** The Pi answers `BYE` only if OctoPrint is not printing and not paused. If OctoPrint does not
+**Turn off.** The Pi answers `BYE` only if OctoPrint is not printing and not paused, and no print is just being started. If OctoPrint does not
 run at all, that counts as not printing. If it runs but gives no clear answer in time, the answer is `BUSY`.
 
 ### Vibration check
@@ -315,14 +346,14 @@ printer ends it, as always.
 
 After `measure_shaping.py` from the folder `shaper`, also run a full calibration on the screen. The quick check compares with
 that one. If the printer has another value (more than 3 % away) and the head swings as in the calibration, the check goes back to
-the calibrated value. The same helps if a temporary value was saved by accident, for example with *Save* on the screen's Babystep page:
+the calibrated value. The same helps if a temporary value was saved by accident, for example with *Save* on the screen:
 `M500` always saves everything.
 
 #### How good is the calibration?
 
 The quick check compares the head with one simple spring. Friction or loose parts can make the real head swing in another way. The
-full calibration knows this. If the fit is worse than 5 %, the screen says *The short check before a print will often be unsure on
-this printer*. The new values are good all the same, and corners get cleaner. Only the tick in the slicer has little use then.
+full calibration knows this. If the fit is worse than 5 %, the screen says *The check before a print is often
+unsure here*. The new values are good all the same, and corners get cleaner. Only the tick in the slicer has little use then.
 
 After the first calibration, look at the numbers yourself:
 
@@ -363,7 +394,7 @@ are switched off (`M84 X Y`). Both are needed:
 - During a full calibration, commands from OctoPrint's page that move, heat or save are not sent.
 - `M495` switches the bed mesh off. After a calibration the plugin homes and switches it on again **before** `M500`, because
   `M500` also saves whether it is on. In a print, the `G28` and `M420 S1` behind the marker do that.
-- If the connection is cut while it shakes, Marlin ends the shaking by itself after 90 seconds at most. Press *Home*
+- If the connection is cut while it shakes, Marlin ends the shaking by itself after 90 seconds at most. Press *More > For the helper > Move*, the house, *Everything home*
   before you move anything.
 
 For the technician: `grep vibration ~/.octoprint/logs/octoprint.log` shows what each check found, with the
@@ -436,13 +467,15 @@ X26 Y220, and refuses to move before homing. Both values come from `NOZZLE_PARK_
 | File | Content |
 | --- | --- |
 | `printer_wifi.py` | The service |
+| `picture.py` | Makes the small pictures for the screen |
 | `printer-wifi.service` | Starts it with the Pi |
 | `install.sh` | The installer |
 | `octoprint/` | Scripts, settings and the program that loads them |
 | `octoprint/plugins/vibration_check/` | The plugin. `check.py` does the work, `__init__.py` connects it with OctoPrint |
 | `tests/` | Tests that run on any PC with Python 3.10 or newer: `cd tests`, then `python -m unittest` |
 | `tests/test_joined.py` | Plugin, service, listener, OrcaSlicer's file and the screen's code together. Set `ZIG` to the path of `zig.exe`, or the part with the screen is skipped |
-| `tests/fake_service.py` | The service with invented networks, for testing the screen without a Pi |
+| `tests/test_screen.py` | A file with a picture on its whole way into the memory of the screen, with the screen's own code. Also over bad wires, and with an old program on one side. Needs `ZIG` too |
+| `tests/fake_service.py` | The service with invented networks and files, for testing the screen without a Pi |
 
 To undo the setup: `sudo systemctl disable --now printer-wifi`, copy the three `.before-printer-wifi` files
 back, delete `/etc/systemd/journald.conf.d/90-printer-wifi.conf`, `/opt/printer-wifi` and
@@ -460,11 +493,16 @@ Checked in official documentation or source code, but never run on a Pi:
 - the vibration check. All its real parts ran together, with OctoPrint 1.11.7's and 2.0.3's own printer code, a pretend
   Marlin and a pretend sensor. Not tried yet: the real Marlin, the real sensor, a Pi, and the plugin loaded in a complete OctoPrint
 - the limits in `printer-wifi.service`. If the service does not start, the log names the reason.
+- files and pictures. Tested with a stand-in for OctoPrint that answers as its source says, OctoPrint's own tool that takes the
+  pictures out, and the real code of the screen. Not yet with pictures from the open OrcaSlicer (its command line makes none), and not on a Pi: how
+  long the Pi needs for one picture is only estimated (1 to 3 seconds)
+- that OctoPi keeps the file `/run/systemd/timesync/synchronized`. Without it the screen has no clock. Look with
+  `ls /run/systemd/timesync` when the Pi is in a network
 
 Open questions:
 
 - NetworkManager reports a wrong password as "no secrets". Some routers may cause another error, so a wrong
-  password can show up as *Could not connect*.
+  password can show up as *Not connected* with other words than *Wrong password*.
 - How long the Pi needs from power-on until it answers the screen. Measure it for the user guide.
 - Whether the Pi 3A+ can join WPA3-only networks. They are treated as not supported.
 - Raspberry Pi OS 13 (Debian 13) stores networks through another tool (netplan). OctoPi 1.1.0 does not.

@@ -1,0 +1,4987 @@
+{
+ "meta": {
+  "firmware": "Marlin 2.1.3 with skr-mini-e3-v3/marlin/changes.txt and marlin.patch applied",
+  "board": "BTT SKR Mini E3 V3.0 (STM32G0B1RE)",
+  "flash_used": 204688,
+  "flash_size": 516096,
+  "ram_used": 24620,
+  "ram_size": 147456,
+  "source_root": "Marlin/src/ unless a file is named otherwise; files touched by marlin.patch have the line numbers after the patch",
+  "fields": {
+   "kind": "value, toggle, choice, action, info, text",
+   "saved_by_M500": "M500 = kept after M500; no = lost at power off; own = stored in its own place at once or by its own command; n/a = nothing to store",
+   "while_printing": "yes / care = possible but think / no",
+   "risk": "none / ruin = can ruin a print / damage = can damage or burn, needs a confirmation",
+   "who": "daily / helper",
+   "axes": "own default, min, max, step for each axis",
+   "min": "sensible limit for the screen, hard limits are in hard_limits"
+  }
+ },
+ "counts": {
+  "menu_options": 117,
+  "single_values_incl_each_axis": 69,
+  "kind_value": 42,
+  "kind_toggle": 5,
+  "kind_choice": 4,
+  "kind_action": 54,
+  "kind_info": 10,
+  "kind_text": 2,
+  "for_daily_user": 39,
+  "for_helper": 78,
+  "saved_by_M500": 37,
+  "need_a_confirmation": 29,
+  "usable_while_printing_yes_or_care": 46,
+  "codes_compiled_in": 138,
+  "codes_used_by_options": 113,
+  "codes_only_in_the_not_a_menu_list": 25,
+  "switched_off_entries": 57,
+  "switched_off_on-recommended": 4,
+  "switched_off_on-optional": 6,
+  "switched_off_on-later": 5,
+  "switched_off_gcode": 12,
+  "switched_off_impossible": 3,
+  "switched_off_hardware": 12,
+  "switched_off_no": 15,
+  "marlin_menu_lines_checked": 59
+ },
+ "categories": [
+  {
+   "id": "heat",
+   "name": "Temperature and fans"
+  },
+  {
+   "id": "filament",
+   "name": "Filament"
+  },
+  {
+   "id": "move",
+   "name": "Move and home"
+  },
+  {
+   "id": "print",
+   "name": "While printing"
+  },
+  {
+   "id": "level",
+   "name": "First layer, probe and bed mesh"
+  },
+  {
+   "id": "speed",
+   "name": "Speed and acceleration"
+  },
+  {
+   "id": "quality",
+   "name": "Print quality"
+  },
+  {
+   "id": "vib",
+   "name": "Vibrations (input shaping)"
+  },
+  {
+   "id": "motor",
+   "name": "Motors and drivers"
+  },
+  {
+   "id": "safety",
+   "name": "Safety and idle times"
+  },
+  {
+   "id": "card",
+   "name": "Card in the printer board"
+  },
+  {
+   "id": "info",
+   "name": "Information and statistics"
+  },
+  {
+   "id": "save",
+   "name": "Save and reset"
+  },
+  {
+   "id": "macro",
+   "name": "Own commands"
+  },
+  {
+   "id": "diag",
+   "name": "Checks for the helper"
+  }
+ ],
+ "options": [
+  {
+   "id": "nozzle_temp",
+   "category": "heat",
+   "name": "Nozzle temperature",
+   "help": "How hot the nozzle should get. 0 turns it off.",
+   "kind": "value",
+   "set": "M104 S{v}",
+   "read": "M105 (or M155 S{s} for automatic reports)",
+   "reply": "ok T:21.38 /0.00 B:20.94 /0.00 @:0 B@:0",
+   "unit": "C",
+   "default": 0,
+   "min": 0,
+   "max": 240,
+   "step": 5,
+   "hard_limits": "More than 240 is silently lowered to 240 (HEATER_0_MAXTEMP 255 minus HOTEND_OVERSHOOT 15)",
+   "saved_by_M500": "no",
+   "while_printing": "care",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/temp/M104_M109.cpp:76-140; module/temperature.h:694,1045; module/temperature.cpp:4629-4714",
+   "notes": "Extruding is blocked below 170. While printing a change of more than about 10 can spoil the print. The kill at 255 is in the thermal protection.",
+   "axes": null,
+   "codes": [
+    "M104",
+    "M105",
+    "M155"
+   ]
+  },
+  {
+   "id": "bed_temp",
+   "category": "heat",
+   "name": "Bed temperature",
+   "help": "How warm the bed should get. 0 turns it off.",
+   "kind": "value",
+   "set": "M140 S{v}",
+   "read": "M105",
+   "reply": "ok T:21.38 /0.00 B:20.94 /0.00 @:0 B@:0",
+   "unit": "C",
+   "default": 0,
+   "min": 0,
+   "max": 115,
+   "step": 5,
+   "hard_limits": "More than 115 is silently lowered to 115 (BED_MAXTEMP 125 minus BED_OVERSHOOT 10)",
+   "saved_by_M500": "no",
+   "while_printing": "care",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/temp/M140_M190.cpp:69-140; module/temperature.h:1125-1133",
+   "notes": "Lowering it much during a print can make the print come loose.",
+   "axes": null,
+   "codes": [
+    "M140",
+    "M105"
+   ]
+  },
+  {
+   "id": "preheat",
+   "category": "heat",
+   "name": "Warm up",
+   "help": "Heats the nozzle and the bed for the chosen filament in one touch.",
+   "kind": "action",
+   "set": "M140 S{bed} then M104 S{nozzle}",
+   "read": "M105",
+   "reply": "ok T:21.38 /0.00 B:20.94 /0.00 @:0 B@:0",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "As nozzle and bed",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "Marlin/Configuration.h PREHEAT_1..3; inc/Conditionals-5-post.h:3135",
+   "notes": "Marlin keeps these presets only when it has its own menus (HAS_PREHEAT is not defined), so M145 does not exist here. The SCREEN must keep the presets. Values in Marlin files: PLA 185/45, PETG 240/75, TPU 225/45 (fan 100/100/50 %). The screen file tft/config.ini has PLA 205/60, PETG 235/75, TPU 225/45. They differ: choose one set.",
+   "axes": null,
+   "codes": [
+    "M104",
+    "M140"
+   ]
+  },
+  {
+   "id": "preheat_edit",
+   "category": "heat",
+   "name": "Filament presets",
+   "help": "Change the name and temperatures behind the warm-up buttons.",
+   "kind": "value",
+   "set": "Stored in the screen",
+   "read": "Stored in the screen",
+   "reply": "-",
+   "unit": "C",
+   "default": null,
+   "min": 0,
+   "max": 240,
+   "step": 5,
+   "hard_limits": "Nozzle 240, bed 115",
+   "saved_by_M500": "own",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "inc/Conditionals-5-post.h:3135-3170; gcode/gcode.cpp:705",
+   "notes": "Same menu as in Marlin (name, nozzle, bed, fan), but the values live in the screen, because M145 is not compiled in.",
+   "axes": null,
+   "codes": []
+  },
+  {
+   "id": "cooldown",
+   "category": "heat",
+   "name": "Cool down",
+   "help": "Turns off the nozzle, the bed and the part fan.",
+   "kind": "action",
+   "set": "M104 S0, M140 S0, M107",
+   "read": "M105",
+   "reply": "ok T:21.38 /0.00 B:20.94 /0.00 @:0 B@:0",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "daily",
+   "source": "lcd/menu/menu_temperature.cpp:126-131",
+   "notes": "During a print this ruins it. Offer Stop instead.",
+   "axes": null,
+   "codes": [
+    "M104",
+    "M140",
+    "M107"
+   ]
+  },
+  {
+   "id": "part_fan",
+   "category": "heat",
+   "name": "Part cooling fan",
+   "help": "Fan that cools the fresh plastic. More air helps small parts and overhangs.",
+   "kind": "value",
+   "set": "M106 S{0..255}  (off: M107)",
+   "read": "No query. Every change is reported to all ports",
+   "reply": "M106 P0 S128",
+   "unit": "%",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "step": 5,
+   "hard_limits": "0-255 (0 = off). Only fan P0 exists",
+   "saved_by_M500": "no",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/temp/M106_M107.cpp:61-113; module/fans.cpp Fan::report_speed; REPORT_FAN_CHANGE",
+   "notes": "Show percent, send 0-255. Keep it low for the first layers.",
+   "axes": null,
+   "codes": [
+    "M106",
+    "M107"
+   ]
+  },
+  {
+   "id": "autotemp",
+   "category": "heat",
+   "name": "Faster print = hotter",
+   "help": "Raises the nozzle temperature by itself when the printer pushes more plastic.",
+   "kind": "value",
+   "set": "M104 S{min} B{max} F{factor}  (off: any M104/M109 without F)",
+   "read": "M104 without values",
+   "reply": "  M104 S210 B250 F0.1000",
+   "unit": "C",
+   "default": "S210 B250 F0.1, off",
+   "min": "S180 B180 F0",
+   "max": "S240 B240 F1",
+   "step": "5 / 5 / 0.05",
+   "hard_limits": "Target is limited to 240 as always. Factor: degrees per mm/s of filament (menu 0-10)",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/temp/M104_M109.cpp:137,155-159; module/temperature.cpp:4921-4958; module/temperature.h:649-675",
+   "notes": "DANGER for a program: the report line looks like a command. Never send it back, M104 S210 would heat the nozzle. S also sets the target. Every M104/M109 without F switches the function off again, so slicer files cancel it. The three numbers are saved, the on/off state is not. Suggest: helper page only, or leave out.",
+   "axes": null,
+   "codes": [
+    "M104",
+    "M109"
+   ]
+  },
+  {
+   "id": "pid_nozzle",
+   "category": "heat",
+   "name": "Nozzle heat control",
+   "help": "Three numbers that keep the nozzle temperature steady. Normally filled in by the automatic tuning.",
+   "kind": "value",
+   "set": "M301 P{p} I{i} D{d}",
+   "read": "M301",
+   "reply": "  M301 P21.7300 I1.5400 D76.5500",
+   "unit": "",
+   "default": "P21.73 I1.54 D76.55",
+   "min": "P1 I0.01 D0",
+   "max": "P200 I50 D1000",
+   "step": "0.1 / 0.01 / 1",
+   "hard_limits": "None. Zero or wrong values lead to temperature swings and to the thermal protection",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/config/M301.cpp:48-104",
+   "notes": "PID_EDIT_MENU was off only because the ribbon display is gone. Plain G-code is enough.",
+   "axes": null,
+   "codes": [
+    "M301"
+   ]
+  },
+  {
+   "id": "pid_bed",
+   "category": "heat",
+   "name": "Bed heat control",
+   "help": "Three numbers that keep the bed temperature steady. Normally filled in by the automatic tuning.",
+   "kind": "value",
+   "set": "M304 P{p} I{i} D{d}",
+   "read": "M304",
+   "reply": "  M304 P462.1000 I85.4700 D624.5900",
+   "unit": "",
+   "default": "P462.10 I85.47 D624.59",
+   "min": "P1 I0.01 D0",
+   "max": "P1000 I500 D5000",
+   "step": "1 / 0.1 / 1",
+   "hard_limits": "None",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/config/M304.cpp:37-52",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M304"
+   ]
+  },
+  {
+   "id": "pid_tune_nozzle",
+   "category": "heat",
+   "name": "Tune the nozzle",
+   "help": "Measures by itself how the nozzle heats and stores better control numbers. Takes some minutes.",
+   "kind": "action",
+   "set": "M303 E0 S{temp} C{cycles} U1, then M500",
+   "read": "Lines while it runs, then the result (also M301)",
+   "reply": "PID Autotune start | bias: 92 d: 92 min: 196.56 max: 203.75 | Ku: .. Tu: .. | Kp: .. Ki: .. Kd: .. | PID Autotune finished! Put the last Kp, Ki and Kd constants from below into Configuration.h | #define DEFAULT_KP 21.73",
+   "unit": "C",
+   "default": 210,
+   "min": 150,
+   "max": 220,
+   "step": 5,
+   "hard_limits": "S up to 240, C at least 3. Stops with \"PID Autotune failed! Temperature too high\" (30 above the target), \"failed! timeout\" (20 minutes) or \"failed! Bad heater id\"",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/temp/M303.cpp:48-89; module/temperature.cpp:740-975",
+   "notes": "U1 uses the result at once, M500 keeps it. The command blocks: only M108, M112 and M410 get through. M108 stops it. Without S the firmware takes 180 for the nozzle, 60 for the bed.",
+   "axes": null,
+   "codes": [
+    "M303"
+   ]
+  },
+  {
+   "id": "pid_tune_bed",
+   "category": "heat",
+   "name": "Tune the bed",
+   "help": "Measures by itself how the bed heats and stores better control numbers. Takes 10 minutes or more.",
+   "kind": "action",
+   "set": "M303 E-1 S{temp} C{cycles} U1, then M500",
+   "read": "as Tune the nozzle",
+   "reply": "as Tune the nozzle, with #define DEFAULT_BED_KP",
+   "unit": "C",
+   "default": 60,
+   "min": 45,
+   "max": 100,
+   "step": 5,
+   "hard_limits": "S up to 115, C at least 3",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/temp/M303.cpp:48-89",
+   "notes": "Do not touch the bed meanwhile.",
+   "axes": null,
+   "codes": [
+    "M303"
+   ]
+  },
+  {
+   "id": "fil_load",
+   "category": "filament",
+   "name": "Load filament",
+   "help": "Pushes new filament into the hot nozzle until plastic comes out.",
+   "kind": "action",
+   "set": "M701  (L{mm} other length, Z{mm} lift, T0)",
+   "read": "Messages and a question",
+   "reply": "echo:... | //action:prompt_begin Paused | //action:prompt_button PurgeMore | //action:prompt_button Continue | //action:prompt_show. Answer: M876 S0 (more) or M876 S1 (go on)",
+   "unit": "mm",
+   "default": 50,
+   "min": 0,
+   "max": 200,
+   "step": 5,
+   "hard_limits": "EXTRUDE_MAXLENGTH 200",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/feature/pause/M701_M702.cpp:58-137; feature/pause.cpp:212-354; feature/host_actions.cpp:162-190",
+   "notes": "Nozzle must be hot (170 or more). Pushes load length + 50 mm purge (ADVANCED_PAUSE_PURGE_LENGTH). Lifts Z by 20 first and lowers it again.",
+   "axes": null,
+   "codes": [
+    "M701",
+    "M876"
+   ]
+  },
+  {
+   "id": "fil_unload",
+   "category": "filament",
+   "name": "Unload filament",
+   "help": "Pulls the filament out of the hot nozzle so that you can take it away.",
+   "kind": "action",
+   "set": "M702  (U{mm} other length, Z{mm} lift, T0)",
+   "read": "Messages",
+   "reply": "//action:notification ...",
+   "unit": "mm",
+   "default": 100,
+   "min": 0,
+   "max": 200,
+   "step": 5,
+   "hard_limits": "EXTRUDE_MAXLENGTH 200",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/feature/pause/M701_M702.cpp:151-243",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M702"
+   ]
+  },
+  {
+   "id": "fil_change",
+   "category": "filament",
+   "name": "Change filament",
+   "help": "Pauses the print, moves the head away and swaps the filament. The print then goes on.",
+   "kind": "action",
+   "set": "M600  (X Y Z park place, E retract, U unload, L load, B beeps, R new temperature, T0)",
+   "read": "Questions",
+   "reply": "//action:prompt_begin Nozzle Parked | prompt_button Continue | after 45 s: prompt_begin Heater Timeout, button Reheat | at the end PurgeMore / Continue",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "care",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/feature/pause/M600.cpp:85-195; feature/pause.cpp:592-700",
+   "notes": "After 45 s without an answer the nozzle turns off, the first answer heats it again. Needs a homed printer.",
+   "axes": null,
+   "codes": [
+    "M600",
+    "M876",
+    "M108"
+   ]
+  },
+  {
+   "id": "fil_load_len",
+   "category": "filament",
+   "name": "Load length",
+   "help": "How far the printer pushes the filament in when you press Load.",
+   "kind": "value",
+   "set": "M603 L{mm}",
+   "read": "M603",
+   "reply": "  M603 L50.0000 U100.0000 ; (mm)",
+   "unit": "mm",
+   "default": 50,
+   "min": 0,
+   "max": 200,
+   "step": 5,
+   "hard_limits": "0-200, higher is lowered to 200",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/pause/M603.cpp:39-70",
+   "notes": "Direct drive: 50 is enough.",
+   "axes": null,
+   "codes": [
+    "M603"
+   ]
+  },
+  {
+   "id": "fil_unload_len",
+   "category": "filament",
+   "name": "Unload length",
+   "help": "How far the printer pulls the filament back when you press Unload.",
+   "kind": "value",
+   "set": "M603 U{mm}",
+   "read": "M603",
+   "reply": "  M603 L50.0000 U100.0000 ; (mm)",
+   "unit": "mm",
+   "default": 100,
+   "min": 0,
+   "max": 200,
+   "step": 5,
+   "hard_limits": "0-200, higher is lowered to 200",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/pause/M603.cpp:39-70",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M603"
+   ]
+  },
+  {
+   "id": "extrude",
+   "category": "filament",
+   "name": "Push or pull filament",
+   "help": "Moves the filament a little by hand.",
+   "kind": "action",
+   "set": "M83, G1 E{mm} F{mm/min}, then M82",
+   "read": "none",
+   "reply": "ok",
+   "unit": "mm",
+   "default": null,
+   "min": -100,
+   "max": 100,
+   "step": "1/5/10/50",
+   "hard_limits": "200 mm per command, and only above 170: otherwise \"echo: cold extrusion prevented\"",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "module/planner.cpp:1815-1840; gcode/units/M82_M83.cpp:32-37",
+   "notes": "M82 again, or the next print can be wrong.",
+   "axes": null,
+   "codes": [
+    "M82",
+    "M83"
+   ]
+  },
+  {
+   "id": "fil_diameter",
+   "category": "filament",
+   "name": "Filament diameter",
+   "help": "Thickness of the filament. Only used when \"Volume mode\" is on.",
+   "kind": "value",
+   "set": "M200 D{mm} S0",
+   "read": "M200",
+   "reply": "  M200 S0 D1.7500",
+   "unit": "mm",
+   "default": 1.75,
+   "min": 1.6,
+   "max": 1.9,
+   "step": 0.01,
+   "hard_limits": "Menu 1.5-3.25. D0 switches volume mode off. D without S0 switches it ON",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/config/M200-M205.cpp:40-95",
+   "notes": "Always add S0, or M200 D turns volume mode on and every normal print fails.",
+   "axes": null,
+   "codes": [
+    "M200"
+   ]
+  },
+  {
+   "id": "volumetric",
+   "category": "filament",
+   "name": "Volume mode",
+   "help": "Counts filament in cubic mm. Leave it off: normal slicer files need it off.",
+   "kind": "toggle",
+   "set": "M200 S{0|1}",
+   "read": "M200",
+   "reply": "  M200 S0 D1.7500",
+   "unit": "",
+   "default": 0,
+   "min": 0,
+   "max": 1,
+   "step": 1,
+   "hard_limits": "",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/config/M200-M205.cpp:47-74",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M200"
+   ]
+  },
+  {
+   "id": "cold_extrude",
+   "category": "filament",
+   "name": "Allow cold filament",
+   "help": "Lets the printer push filament with a cold nozzle. Only for tests: it can grind the filament or break parts.",
+   "kind": "value",
+   "set": "M302 S{temp} or M302 P{0|1}",
+   "read": "M302",
+   "reply": "echo:Cold extrudes are disabled (min temp 170C)",
+   "unit": "C",
+   "default": 170,
+   "min": 170,
+   "max": 200,
+   "step": 5,
+   "hard_limits": "0 turns the protection off completely",
+   "saved_by_M500": "no",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/config/M302.cpp:50-64",
+   "notes": "Back to 170 after a restart.",
+   "axes": null,
+   "codes": [
+    "M302"
+   ]
+  },
+  {
+   "id": "home_all",
+   "category": "move",
+   "name": "Home all",
+   "help": "The printer finds its zero position. Needed before anything else moves.",
+   "kind": "action",
+   "set": "G28  (X Y Z, L0 mesh stays off, O only if needed, R{mm} lift, H no safe place)",
+   "read": "M114",
+   "reply": "X:240.0000 Y:230.0000 Z:10.0000 E:0.0000 Count X:19200 Y:18400 Z:8000",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/calibrate/G28.cpp:251-617",
+   "notes": "Homing always turns the bed mesh ON again (line 303 and 579), so \"bed mesh off\" does not survive it unless G28 L0 is used.",
+   "axes": null,
+   "codes": [
+    "G28",
+    "M114"
+   ]
+  },
+  {
+   "id": "home_axis",
+   "category": "move",
+   "name": "Home one direction",
+   "help": "Finds the zero position of only left/right, front/back or up/down.",
+   "kind": "choice",
+   "set": "G28 X  |  G28 Y  |  G28 Z",
+   "read": "M114",
+   "reply": "as Home all",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "Z needs X and Y homed first",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/calibrate/G28.cpp:155-189,368-391",
+   "notes": "INDIVIDUAL_AXIS_HOMING_MENU was off. Plain G-code is enough.",
+   "axes": null,
+   "codes": [
+    "G28"
+   ]
+  },
+  {
+   "id": "move_axis",
+   "category": "move",
+   "name": "Move the head or bed",
+   "help": "Moves by a chosen distance.",
+   "kind": "action",
+   "set": "G91, G1 X{mm} F{mm/min}, G90",
+   "read": "M114",
+   "reply": "as Home all",
+   "unit": "mm",
+   "default": null,
+   "min": -100,
+   "max": 100,
+   "step": "0.1/1/10/50",
+   "hard_limits": "Soft limits: X 16-240, Y 0-230, Z 0-300, only after homing",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "module/motion.h soft_endstop; gcode/control/M211.cpp:35-52",
+   "notes": "Before homing the limits do not protect. Always end with G90. Z plus = bed down.",
+   "axes": null,
+   "codes": [
+    "G90",
+    "G91",
+    "M114"
+   ]
+  },
+  {
+   "id": "motors_off",
+   "category": "move",
+   "name": "Motors off",
+   "help": "Releases the motors so that you can move the head by hand.",
+   "kind": "action",
+   "set": "M84  (single: M84 X Y Z E, same as M18)",
+   "read": "none",
+   "reply": "ok",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/control/M17_M18_M84.cpp:214-249",
+   "notes": "After it the printer must home again (HOME_AFTER_DEACTIVATE).",
+   "axes": null,
+   "codes": [
+    "M18",
+    "M84"
+   ]
+  },
+  {
+   "id": "motors_on",
+   "category": "move",
+   "name": "Motors on",
+   "help": "Holds the head and the bed in place.",
+   "kind": "action",
+   "set": "M17  (single: M17 X Y Z E)",
+   "read": "none",
+   "reply": "ok",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/control/M17_M18_M84.cpp:120-142",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M17"
+   ]
+  },
+  {
+   "id": "park",
+   "category": "move",
+   "name": "Park the head",
+   "help": "Moves the head to the back left corner and the bed down.",
+   "kind": "action",
+   "set": "G27 P{0..4}",
+   "read": "M114",
+   "reply": "as Home all",
+   "unit": "",
+   "default": 2,
+   "min": 0,
+   "max": 4,
+   "step": 1,
+   "hard_limits": "P0-P4. P2 = lower the bed by 20 more",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/feature/pause/G27.cpp:44-53; libs/nozzle.cpp:261-305",
+   "notes": "Park place X26 Y220 Z+20. P2 is the safe one with a print on the bed.",
+   "axes": null,
+   "codes": [
+    "G27"
+   ]
+  },
+  {
+   "id": "soft_limits",
+   "category": "move",
+   "name": "Travel limits",
+   "help": "Stops moves outside the bed. Turn off only for special jobs.",
+   "kind": "toggle",
+   "set": "M211 S{0|1}",
+   "read": "M211",
+   "reply": "  M211 S1 ; ON |   Min:  X16.0000 Y0.0000 Z0.0000 |   Max:  X240.0000 Y230.0000 Z300.0000",
+   "unit": "",
+   "default": 1,
+   "min": 0,
+   "max": 1,
+   "step": 1,
+   "hard_limits": "",
+   "saved_by_M500": "no",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/control/M211.cpp:35-52",
+   "notes": "Not saved: on again after a restart. The screen should turn it on again by itself when the page closes.",
+   "axes": null,
+   "codes": [
+    "M211"
+   ]
+  },
+  {
+   "id": "home_offset",
+   "category": "move",
+   "name": "Zero position shift",
+   "help": "Corrects where the printer thinks zero is.",
+   "kind": "value",
+   "set": "M206 X{mm} Y{mm} Z{mm}",
+   "read": "M206",
+   "reply": "  M206 X0.0000 Y0.0000 Z0.0000",
+   "unit": "mm",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "M206 has none. M428 allows 20",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/geometry/M206_M428.cpp:37-64",
+   "notes": "Use the probe height for the first layer, not Z here.",
+   "axes": {
+    "X": {
+     "default": 0,
+     "min": -2,
+     "max": 0.5,
+     "step": 0.5
+    },
+    "Y": {
+     "default": 0,
+     "min": -2,
+     "max": 2,
+     "step": 0.5
+    },
+    "Z": {
+     "default": 0,
+     "min": -2,
+     "max": 2,
+     "step": 0.05
+    }
+   },
+   "codes": [
+    "M206"
+   ]
+  },
+  {
+   "id": "home_offset_here",
+   "category": "move",
+   "name": "Set zero here",
+   "help": "Makes the present place the zero position.",
+   "kind": "action",
+   "set": "M428",
+   "read": "M206",
+   "reply": "as M206, or: Error:Too far from MIN/MAX",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "At most 20 mm",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/geometry/M206_M428.cpp:81-100",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M428"
+   ]
+  },
+  {
+   "id": "save_place",
+   "category": "move",
+   "name": "Remember this place",
+   "help": "Stores the present position and drives back to it later.",
+   "kind": "action",
+   "set": "G60 S0 (store), G61 S0 F{mm/min} (go back, X Y Z E with offset), G60 D0 (forget)",
+   "read": "G60 without values",
+   "reply": "Saved position #0:  X:.. Y:.. Z:.. E:..  or: No Saved Positions",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "1 place (SAVED_POSITIONS 1)",
+   "saved_by_M500": "no",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/pause/G60_G61.cpp:57-185",
+   "notes": "Lost at power off.",
+   "axes": null,
+   "codes": [
+    "G60",
+    "G61"
+   ]
+  },
+  {
+   "id": "nozzle_clean",
+   "category": "move",
+   "name": "Wipe the nozzle",
+   "help": "Rubs the nozzle over a brush. This printer has no brush yet.",
+   "kind": "action",
+   "set": "G12 P{0|1|2} S{strokes} T{triangles} R{radius} X Y Z E",
+   "read": "none",
+   "reply": "ok",
+   "unit": "",
+   "default": null,
+   "min": "S1",
+   "max": "S30",
+   "step": 1,
+   "hard_limits": "P0 line, P1 zigzag, P2 circle. Strokes default 12. Needs 170 or more",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/feature/clean/G12.cpp:47-86; Configuration.h NOZZLE_CLEAN_START_POINT",
+   "notes": "As configured it wipes 1 mm above the BED from X30 Y30 to X100 Y60. Without a brush there it is useless, with a print or clip there it crashes. Hide it until a brush is mounted.",
+   "axes": null,
+   "codes": [
+    "G12"
+   ]
+  },
+  {
+   "id": "mesh_goto",
+   "category": "move",
+   "name": "Go to a mesh point",
+   "help": "Moves the nozzle above one of the 100 measured points.",
+   "kind": "action",
+   "set": "G42 I{0..9} J{0..9} F{mm/min}  (P: probe instead of nozzle)",
+   "read": "M114",
+   "reply": "as Home all, or: Error:Mesh point out of range",
+   "unit": "",
+   "default": null,
+   "min": 0,
+   "max": 9,
+   "step": 1,
+   "hard_limits": "0-9",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/bedlevel/G42.cpp:44-77",
+   "notes": "Part of the mesh editor.",
+   "axes": null,
+   "codes": [
+    "G42"
+   ]
+  },
+  {
+   "id": "speed_pct",
+   "category": "print",
+   "name": "Print speed",
+   "help": "Makes the running print faster or slower.",
+   "kind": "value",
+   "set": "M220 S{%}  (B stores, R restores)",
+   "read": "M220",
+   "reply": "FR:100%",
+   "unit": "%",
+   "default": 100,
+   "min": 50,
+   "max": 200,
+   "step": 5,
+   "hard_limits": "No limit in the firmware (menu 10-999). Never send 0",
+   "saved_by_M500": "no",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/config/M220.cpp:40-52",
+   "notes": "Not saved. Stays after the print: set 100 again at the next start.",
+   "axes": null,
+   "codes": [
+    "M220"
+   ]
+  },
+  {
+   "id": "flow_pct",
+   "category": "print",
+   "name": "Plastic flow",
+   "help": "Gives a little more or less plastic.",
+   "kind": "value",
+   "set": "M221 S{%}",
+   "read": "M221",
+   "reply": "echo:E0 Flow: 100%",
+   "unit": "%",
+   "default": 100,
+   "min": 75,
+   "max": 125,
+   "step": 1,
+   "hard_limits": "No limit in the firmware (menu 10-999)",
+   "saved_by_M500": "no",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/config/M221.cpp:31-43",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M221"
+   ]
+  },
+  {
+   "id": "babystep",
+   "category": "print",
+   "name": "First layer height",
+   "help": "Moves the nozzle a tiny bit closer to or away from the bed, also while it prints.",
+   "kind": "value",
+   "set": "M290 Z{mm}  (P0: do not change the stored probe height)",
+   "read": "M290 R",
+   "reply": "echo:Probe Offset Z-2.1000",
+   "unit": "mm",
+   "default": 0,
+   "min": -1,
+   "max": 1,
+   "step": "0.01/0.05/0.1",
+   "hard_limits": "Each command is limited to -2..2",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "damage",
+   "confirm": true,
+   "who": "daily",
+   "source": "gcode/motion/M290.cpp:38-88; feature/babystep.cpp",
+   "notes": "Same value as \"Probe height\". Ask only when the sum in one session is more than 0.3 down. Keep with M500. The firmware does not say how far it was moved: the screen must count, or compare with the start value.",
+   "axes": null,
+   "codes": [
+    "M290"
+   ]
+  },
+  {
+   "id": "pause",
+   "category": "print",
+   "name": "Pause / Resume",
+   "help": "Stops for now and goes on later.",
+   "kind": "action",
+   "set": "Card in the board: M25 / M24. Other sources: M125 (L X Y Z P)",
+   "read": "//action: lines",
+   "reply": "//action:pause ... //action:paused | //action:prompt_begin Nozzle Parked | //action:resume",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/sd/M24_M25.cpp:70-130; gcode/feature/pause/M125.cpp:63-101",
+   "notes": "Parks at X26 Y220, 20 mm lower. After 45 s the nozzle turns off, resume heats it again. Prints from the screen or the Pi use the screen's own way.",
+   "axes": null,
+   "codes": [
+    "M24",
+    "M25",
+    "M125",
+    "M108",
+    "M876"
+   ]
+  },
+  {
+   "id": "stop",
+   "category": "print",
+   "name": "Stop the print",
+   "help": "Ends the print for good.",
+   "kind": "action",
+   "set": "Card in the board: M524. Pi: //action:cancel. Screen: its own way",
+   "read": "//action: lines",
+   "reply": "//action:cancel",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/sd/M524.cpp:37-48",
+   "notes": "Needs a question although it is not dangerous.",
+   "axes": null,
+   "codes": [
+    "M524"
+   ]
+  },
+  {
+   "id": "emergency",
+   "category": "print",
+   "name": "Emergency stop",
+   "help": "Turns off heaters and motors at once. The printer must be switched off and on afterwards.",
+   "kind": "action",
+   "set": "M112",
+   "read": "Message",
+   "reply": "Error:Printer halted. kill() called!",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/control/M108_M112_M410.cpp:37-38; MarlinCore.cpp kill()",
+   "notes": "Works at once, also when the printer is busy (EMERGENCY_PARSER). No question before it.",
+   "axes": null,
+   "codes": [
+    "M112"
+   ]
+  },
+  {
+   "id": "quickstop",
+   "category": "print",
+   "name": "Stop all moves",
+   "help": "Stops the motors at once. The printer must home again.",
+   "kind": "action",
+   "set": "M410",
+   "read": "M114",
+   "reply": "as Home all",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "care",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/control/M108_M112_M410.cpp:47-48",
+   "notes": "Works at once.",
+   "axes": null,
+   "codes": [
+    "M410"
+   ]
+  },
+  {
+   "id": "skip_wait",
+   "category": "print",
+   "name": "Skip the waiting",
+   "help": "Goes on without waiting for the temperature or for a button.",
+   "kind": "action",
+   "set": "M108",
+   "read": "none",
+   "reply": "ok",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/control/M108_M112_M410.cpp:30-31",
+   "notes": "Works at once.",
+   "axes": null,
+   "codes": [
+    "M108"
+   ]
+  },
+  {
+   "id": "cancel_object",
+   "category": "print",
+   "name": "Leave out one object",
+   "help": "Skips one failed object while the others are finished.",
+   "kind": "action",
+   "set": "M486 P{n} (this one), M486 C (the present one), M486 U{n} (undo)",
+   "read": "There is NO report in this build",
+   "reply": "-",
+   "unit": "",
+   "default": null,
+   "min": 0,
+   "max": 31,
+   "step": 1,
+   "hard_limits": "Objects 0-31",
+   "saved_by_M500": "no",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/feature/cancel/M486.cpp:40-57; feature/cancel_object.cpp:35-76",
+   "notes": "Works only if the file has M486 marks (the slicer option \"Exclude objects\" in its Marlin form). The firmware never tells which objects exist: report() is not called anywhere. The screen knows them only when it reads the file itself, for Pi prints ask OctoPrint. A new M486 T resets all.",
+   "axes": null,
+   "codes": [
+    "M486"
+   ]
+  },
+  {
+   "id": "end_loops",
+   "category": "print",
+   "name": "End the repeats",
+   "help": "Finishes a file that repeats itself after this round.",
+   "kind": "action",
+   "set": "M808 K",
+   "read": "none",
+   "reply": "ok",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/sd/M808.cpp:41-47; feature/repeat.cpp:69",
+   "notes": "Only for files on the card in the printer board. Show only for those.",
+   "axes": null,
+   "codes": [
+    "M808"
+   ]
+  },
+  {
+   "id": "print_time",
+   "category": "print",
+   "name": "Print time",
+   "help": "How long this print has been running.",
+   "kind": "info",
+   "set": "",
+   "read": "M31",
+   "reply": "echo:Print time: 1h 12m 5s",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/stats/M31.cpp:31-37",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M31"
+   ]
+  },
+  {
+   "id": "progress",
+   "category": "print",
+   "name": "Progress",
+   "help": "How far the print is and how long it still takes.",
+   "kind": "info",
+   "set": "M73 P{%} R{minutes} comes from the file",
+   "read": "M73",
+   "reply": "echo: M73 Progress: 40%; Time left: 12m;",
+   "unit": "%",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/lcd/M73.cpp:55-86; Configuration_adv.h:1812",
+   "notes": "M73_REPORT_SD_ONLY is on: the answer comes only for prints from the card in the board, never for Pi prints.",
+   "axes": null,
+   "codes": [
+    "M73"
+   ]
+  },
+  {
+   "id": "mesh_measure",
+   "category": "level",
+   "name": "Measure the bed",
+   "help": "Touches the bed at 100 points so that the first layer sticks everywhere. Takes about 10 to 15 minutes.",
+   "kind": "action",
+   "set": "Bed warm: M190 S60, G28, G29 P1, G29 P3, G29 P3, G29 S0, G29 A, M500",
+   "read": "Lines while it runs",
+   "reply": "Probing mesh point 1/100. ... ok",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "feature/bedlevel/ubl/ubl_G29.cpp:466-634,842-924; docs/FIRST-START.md step 7",
+   "notes": "Time is an estimate. P1 probes what the probe can reach, P3 fills the rest. M1004 does all in one.",
+   "axes": null,
+   "codes": [
+    "G29",
+    "G28",
+    "M190"
+   ]
+  },
+  {
+   "id": "mesh_wizard",
+   "category": "level",
+   "name": "Measure in one go",
+   "help": "Heats, homes, measures the bed, saves it and turns the heaters off.",
+   "kind": "action",
+   "set": "M1004 B{bed} H{nozzle} S{slot}",
+   "read": "Lines while it runs",
+   "reply": "Probing mesh point 1/100. ...",
+   "unit": "C",
+   "default": "B60 H0 S0",
+   "min": "B0 H0 S0",
+   "max": "B115 H240 S6",
+   "step": 5,
+   "hard_limits": "",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "feature/bedlevel/ubl/ubl.cpp:266-299",
+   "notes": "Does G28, G29P1, G29P3 three times, G29S, G29A, G29F10, M140S0, M104S0, M500. Sets the fade height back to 10. M500 stores all other changed settings too.",
+   "axes": null,
+   "codes": [
+    "M1004"
+   ]
+  },
+  {
+   "id": "mesh_on",
+   "category": "level",
+   "name": "Use the bed mesh",
+   "help": "Follows the measured shape of the bed. Leave it on.",
+   "kind": "toggle",
+   "set": "M420 S{0|1}  (or G29 A / G29 D)",
+   "read": "M420",
+   "reply": "echo:Bed Leveling ON | echo:Fade Height 10.0000",
+   "unit": "",
+   "default": 0,
+   "min": 0,
+   "max": 1,
+   "step": 1,
+   "hard_limits": "\"Error:Failed to enable Bed Leveling\" or \"echo:Invalid mesh.\" if there is none",
+   "saved_by_M500": "M500",
+   "while_printing": "care",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/bedlevel/M420.cpp:65-259; gcode/calibrate/G28.cpp:303,579",
+   "notes": "Homing always turns it on again, so \"off\" is only for tests. M420 also accepts L{slot}, V, T{type}, C (level to mean), Z.",
+   "axes": null,
+   "codes": [
+    "M420",
+    "G29"
+   ]
+  },
+  {
+   "id": "fade_height",
+   "category": "level",
+   "name": "Mesh fade height",
+   "help": "Above this height the correction for the uneven bed has slowly gone. 0 means never.",
+   "kind": "value",
+   "set": "M420 Z{mm}  (or G29 F{mm})",
+   "read": "M420",
+   "reply": "echo:Fade Height 10.0000  or  echo:Fade Height OFF",
+   "unit": "mm",
+   "default": 10,
+   "min": 0,
+   "max": 30,
+   "step": 1,
+   "hard_limits": "G29 F: 0-100. M420 Z: none",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/bedlevel/M420.cpp:217,235-239; feature/bedlevel/ubl/ubl_G29.cpp:1325-1331",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M420",
+    "G29"
+   ]
+  },
+  {
+   "id": "mesh_view",
+   "category": "level",
+   "name": "Look at the mesh",
+   "help": "Shows the high and low places of the bed in colors.",
+   "kind": "info",
+   "set": "",
+   "read": "M420 V1 T1  or  G29 T1",
+   "reply": "Bed Topography Report for CSV: | then 10 lines, back row first, values with 3 decimals and TAB between them, NAN = not measured | Storage slot: 0",
+   "unit": "mm",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "care",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "feature/bedlevel/ubl/ubl.cpp:169-245; gcode/bedlevel/M420.cpp:133-137",
+   "notes": "Reports pause while the map is sent. G29 S-1 prints it as M421 commands instead (I J Z).",
+   "axes": null,
+   "codes": [
+    "M420",
+    "G29"
+   ]
+  },
+  {
+   "id": "mesh_point",
+   "category": "level",
+   "name": "Correct one point",
+   "help": "Raises or lowers one measured point of the bed.",
+   "kind": "value",
+   "set": "M421 I{0..9} J{0..9} Z{mm}  or Q{+-mm}  (N: delete, C: nearest)",
+   "read": "M420 V1 T1",
+   "reply": "-",
+   "unit": "mm",
+   "default": null,
+   "min": -0.5,
+   "max": 0.5,
+   "step": "0.01/0.05",
+   "hard_limits": "I and J 0-9. Height: none",
+   "saved_by_M500": "own",
+   "while_printing": "care",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/bedlevel/ubl/M421.cpp:48-69",
+   "notes": "Marlin's own fine tuning (G29 P4) and manual probing (G29 P2) need its own display. The screen can do the same: G42 I J, lower with G1 Z, then M421. Save with G29 S.",
+   "axes": null,
+   "codes": [
+    "M421",
+    "G42"
+   ]
+  },
+  {
+   "id": "mesh_shift",
+   "category": "level",
+   "name": "Shift the whole mesh",
+   "help": "Moves all points up or down together.",
+   "kind": "value",
+   "set": "G29 P6 C{+-mm}",
+   "read": "G29 T1",
+   "reply": "as Look at the mesh",
+   "unit": "mm",
+   "default": 0,
+   "min": -0.5,
+   "max": 0.5,
+   "step": 0.01,
+   "hard_limits": "None (menu: -9..9 hundredths)",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "feature/bedlevel/ubl/ubl_G29.cpp:627,790-797",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "G29"
+   ]
+  },
+  {
+   "id": "mesh_center",
+   "category": "level",
+   "name": "Center the mesh",
+   "help": "Makes the average height zero and shows how flat the bed is.",
+   "kind": "action",
+   "set": "G29 P5 (only show) or G29 P5 C0 (change)",
+   "read": "direct",
+   "reply": "# of samples: 100 | Mean Mesh Height: 0.012345 | Standard Deviation: 0.045678",
+   "unit": "mm",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "feature/bedlevel/ubl/ubl_G29.cpp:625,803-833",
+   "notes": "Good for a friendly \"your bed is flat / not flat\" message.",
+   "axes": null,
+   "codes": [
+    "G29"
+   ]
+  },
+  {
+   "id": "mesh_fill",
+   "category": "level",
+   "name": "Fill missing points",
+   "help": "Guesses points the probe could not reach.",
+   "kind": "action",
+   "set": "G29 P3  (P3.1 other method, C{mm} fixed height, R{n} number, X Y near)",
+   "read": "G29 T1",
+   "reply": "as Look at the mesh",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "feature/bedlevel/ubl/ubl_G29.cpp:560-611",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "G29"
+   ]
+  },
+  {
+   "id": "mesh_continue",
+   "category": "level",
+   "name": "Measure missing points",
+   "help": "Goes on with a measurement that was not finished.",
+   "kind": "action",
+   "set": "G29 P1 C",
+   "read": "as Measure the bed",
+   "reply": "as Measure the bed",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "feature/bedlevel/ubl/ubl_G29.cpp:490",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "G29"
+   ]
+  },
+  {
+   "id": "mesh_tilt",
+   "category": "level",
+   "name": "Quick bed check",
+   "help": "Touches the bed at a few points and tilts the stored mesh to fit. Much faster than measuring again.",
+   "kind": "action",
+   "set": "G29 J{0|2..9}  (0 = three points, 3 = nine points)",
+   "read": "G29 T1",
+   "reply": "as Look at the mesh",
+   "unit": "",
+   "default": 3,
+   "min": 0,
+   "max": 9,
+   "step": 1,
+   "hard_limits": "0 or 2-9 (menu 2-6)",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "feature/bedlevel/ubl/ubl_G29.cpp:726-737,1269-1275",
+   "notes": "Needs a stored mesh: G29 L0 first, G29 S0 after it.",
+   "axes": null,
+   "codes": [
+    "G29"
+   ]
+  },
+  {
+   "id": "mesh_edges",
+   "category": "level",
+   "name": "Measure the edge first",
+   "help": "Measures from the outside in, to help with adjusting the bed screws.",
+   "kind": "action",
+   "set": "G29 P1 T U",
+   "read": "as Measure the bed",
+   "reply": "as Measure the bed",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "feature/bedlevel/ubl/ubl_G29.cpp:496,882",
+   "notes": "G29 P1 also accepts E (put the pin away after each point), X Y (start place), V{0..4} (more text), N (home first).",
+   "axes": null,
+   "codes": [
+    "G29"
+   ]
+  },
+  {
+   "id": "mesh_delete",
+   "category": "level",
+   "name": "Delete the mesh",
+   "help": "Forgets the measured bed until you measure or load again.",
+   "kind": "action",
+   "set": "G29 P0 (all zero) or G29 I999 (all empty), G29 I{n} X{x} Y{y} (some)",
+   "read": "direct",
+   "reply": "Mesh zeroed.  or  Entire Mesh invalidated.",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "feature/bedlevel/ubl/ubl_G29.cpp:476-481,696-718",
+   "notes": "The stored copy stays until G29 S or M500.",
+   "axes": null,
+   "codes": [
+    "G29"
+   ]
+  },
+  {
+   "id": "mesh_slot",
+   "category": "level",
+   "name": "Stored bed meshes",
+   "help": "Keeps up to 7 meshes, for example one for each plate or bed temperature.",
+   "kind": "choice",
+   "set": "Load G29 L{0..6} (or M420 L{n}), store G29 S{0..6}",
+   "read": "M420 V1 or M503",
+   "reply": "Storage slot: 0  /  echo:Active Mesh Slot 0 | echo:EEPROM can hold 7 meshes.",
+   "unit": "",
+   "default": -1,
+   "min": 0,
+   "max": 6,
+   "step": 1,
+   "hard_limits": "0-6: \"?Invalid storage slot. (0..6)\"",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "feature/bedlevel/ubl/ubl_G29.cpp:370-434; module/settings.cpp:3345-3356",
+   "notes": "7 calculated from the source: (4096-129-776)/400. The names of the slots must live in the screen.",
+   "axes": null,
+   "codes": [
+    "G29",
+    "M420"
+   ]
+  },
+  {
+   "id": "mesh_test",
+   "category": "level",
+   "name": "Print a mesh test",
+   "help": "Prints thin lines and circles over the bed to show if the first layer is right everywhere.",
+   "kind": "action",
+   "set": "G26 B{bed} H{nozzle} R{points} L{layer} S{nozzle size} P{prime} O Q F X Y C D K U",
+   "read": "Lines",
+   "reply": "G26 starting...",
+   "unit": "C",
+   "default": "B60 H205 L0.2 S0.4",
+   "min": "B40 H165 L0.1",
+   "max": "B115 H240 L0.4",
+   "step": 5,
+   "hard_limits": "B 40-115, H 165-240, L 0-2, S 0.1-2, F 1-4, Q 0.05-15, P 0-25",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/bedlevel/G26.cpp:498-866",
+   "notes": "WITHOUT its own display R (repeat) and a P value are required: \"?(R)epeat must be specified\". Use R100. It cannot be stopped with a button, only with M410/M112 or a restart. Needs homing and a mesh.",
+   "axes": null,
+   "codes": [
+    "G26"
+   ]
+  },
+  {
+   "id": "mesh_pattern",
+   "category": "level",
+   "name": "Mesh test pattern",
+   "help": "Adds an artificial shape to the mesh. Only for firmware tests.",
+   "kind": "action",
+   "set": "G29 Q{0|1|2}",
+   "read": "G29 T1",
+   "reply": "Applying test pattern.",
+   "unit": "",
+   "default": null,
+   "min": 0,
+   "max": 2,
+   "step": 1,
+   "hard_limits": "0-2. Q1 adds 10 mm!",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "feature/bedlevel/ubl/ubl_G29.cpp:743-787",
+   "notes": "Recommendation: do not show it. It can drive the nozzle into the bed or air.",
+   "axes": null,
+   "codes": [
+    "G29"
+   ]
+  },
+  {
+   "id": "probe_z",
+   "category": "level",
+   "name": "Probe height",
+   "help": "Distance between the tip of the height sensor and the nozzle. Decides about the first layer.",
+   "kind": "value",
+   "set": "M851 Z{mm}",
+   "read": "M851",
+   "reply": "  M851 X-42.0000 Y-5.0000 Z-2.1000 ; (mm)",
+   "unit": "mm",
+   "default": -2.1,
+   "min": -4,
+   "max": 0,
+   "step": 0.01,
+   "hard_limits": "-20..20: \"?Z out of range (-20 to 20)\"",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/probe/M851.cpp:34-101",
+   "notes": "Always show the present value first. A wrong value presses the nozzle into the bed. While printing use First layer height.",
+   "axes": null,
+   "codes": [
+    "M851"
+   ]
+  },
+  {
+   "id": "probe_xy",
+   "category": "level",
+   "name": "Probe place",
+   "help": "Where the height sensor sits next to the nozzle.",
+   "kind": "value",
+   "set": "M851 X{mm} Y{mm}",
+   "read": "M851",
+   "reply": "  M851 X-42.0000 Y-5.0000 Z-2.1000 ; (mm)",
+   "unit": "mm",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "X -224..224, Y -230..230 (menu the same)",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/probe/M851.cpp:44-70",
+   "notes": "Change only when the holder was changed. Measure the bed again afterwards.",
+   "axes": {
+    "X": {
+     "default": -42,
+     "min": -60,
+     "max": 60,
+     "step": 0.5
+    },
+    "Y": {
+     "default": -5,
+     "min": -60,
+     "max": 60,
+     "step": 0.5
+    }
+   },
+   "codes": [
+    "M851"
+   ]
+  },
+  {
+   "id": "probe_wizard",
+   "category": "level",
+   "name": "Set the first layer",
+   "help": "Guides you with a sheet of paper to the right nozzle height.",
+   "kind": "action",
+   "set": "The screen does it: M851 (read), G28, M420 S0, G1 X120 Y115 Z0 F..., M290 Z{+-0.05} until the paper just rubs, then M500, G28",
+   "read": "M290 R",
+   "reply": "echo:Probe Offset Z-2.1000",
+   "unit": "mm",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "M290: -2..2 each",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "daily",
+   "source": "lcd/menu/menu_probe_offset.cpp:43-310; gcode/motion/M290.cpp:66-88",
+   "notes": "PROBE_OFFSET_WIZARD is a display menu and was off. Plain G-code is enough: small steps with M290 also go below Z0 and change the probe height. Clean nozzle, bed warm.",
+   "axes": null,
+   "codes": [
+    "M290",
+    "M851",
+    "G28"
+   ]
+  },
+  {
+   "id": "screws_paper",
+   "category": "level",
+   "name": "Level the bed screws",
+   "help": "Moves above each bed screw so that you can turn the knobs with a sheet of paper.",
+   "kind": "action",
+   "set": "G28, M420 S0, for each corner G1 Z5, G1 X Y, G1 Z0",
+   "read": "none",
+   "reply": "ok",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "daily",
+   "source": "lcd/menu/menu_bed_tramming.cpp; Configuration.h BED_TRAMMING_*",
+   "notes": "LCD_BED_TRAMMING is a display menu and was off. Marlin's corners: 50 left, 50 front, 34 right, 50 back from the edges, order front left, front right, back right, back left.",
+   "axes": null,
+   "codes": [
+    "G28",
+    "M420"
+   ]
+  },
+  {
+   "id": "screws_probe",
+   "category": "level",
+   "name": "Check the bed screws",
+   "help": "Measures each corner and tells how far it is off.",
+   "kind": "action",
+   "set": "G30 X{x} Y{y} for each corner",
+   "read": "direct",
+   "reply": "Bed X:50.00 Y:50.00 Z:0.012",
+   "unit": "mm",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "Only where the probe reaches, otherwise \"Z Probe Past Bed\"",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/probe/G30.cpp:55-125",
+   "notes": "G30 turns the mesh off, home again after it. E0 leaves the pin out. With ASSISTED_TRAMMING on, G35 also says how to turn each screw.",
+   "axes": null,
+   "codes": [
+    "G30"
+   ]
+  },
+  {
+   "id": "probe_test",
+   "category": "level",
+   "name": "Test the height sensor",
+   "help": "Touches the same place many times and shows how exact the sensor is.",
+   "kind": "action",
+   "set": "M48 P{4..50} X Y V{0..4} L{0..15} S E",
+   "read": "direct",
+   "reply": "Finished! | Mean: 0.012345 Min: 0.010 Max: 0.015 Range: 0.005 | Standard Deviation: 0.001234",
+   "unit": "",
+   "default": 10,
+   "min": 4,
+   "max": 50,
+   "step": 1,
+   "hard_limits": "P 4-50, L 0-15, V 0-4",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/calibrate/M48.cpp:63-296",
+   "notes": "Good is under 0.02.",
+   "axes": null,
+   "codes": [
+    "M48"
+   ]
+  },
+  {
+   "id": "probe_out",
+   "category": "level",
+   "name": "Sensor pin out",
+   "help": "Lets the pin of the height sensor come out.",
+   "kind": "action",
+   "set": "M401  (R1: do not move)",
+   "read": "M114",
+   "reply": "as Home all",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/probe/M401_M402.cpp:44-57",
+   "notes": "PROBE_DEPLOY_STOW_MENU was off. Can move the head if not R1.",
+   "axes": null,
+   "codes": [
+    "M401"
+   ]
+  },
+  {
+   "id": "probe_in",
+   "category": "level",
+   "name": "Sensor pin in",
+   "help": "Pulls the pin of the height sensor in.",
+   "kind": "action",
+   "set": "M402  (R1: do not move)",
+   "read": "M114",
+   "reply": "as Home all",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/probe/M401_M402.cpp:75-80",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M402"
+   ]
+  },
+  {
+   "id": "bltouch_cmds",
+   "category": "level",
+   "name": "Sensor service",
+   "help": "Resets the height sensor after an alarm (red blinking light) or lets it test itself.",
+   "kind": "choice",
+   "set": "M280 P0 S160 (reset), S120 (self test), S10 (out), S90 (in), S60 (switch mode)",
+   "read": "M280 P0",
+   "reply": "echo: Servo 0: 90",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "Values: 10 60 90 120 130 140 150 160",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "feature/bltouch.h:31-38; gcode/control/M280.cpp:39-72; lcd/menu/menu_configuration.cpp:379-386",
+   "notes": "End the self test with reset. Never offer 130, 140, 150: they change the voltage mode inside a BLTouch V3.",
+   "axes": null,
+   "codes": [
+    "M280"
+   ]
+  },
+  {
+   "id": "max_speed",
+   "category": "speed",
+   "name": "Top speed",
+   "help": "The fastest each direction may ever move, whatever the file asks for.",
+   "kind": "value",
+   "set": "M203 X{} Y{} Z{} E{}",
+   "read": "M203",
+   "reply": "  M203 X500.0000 Y500.0000 Z5.0000 E25.0000",
+   "unit": "mm/s",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "Higher than X600 Y600 Z10 E50 is lowered (LIMITED_MAX_FR_EDITING)",
+   "saved_by_M500": "M500",
+   "while_printing": "care",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/config/M200-M205.cpp:202-250; module/planner.cpp:3310-3322",
+   "notes": "Lower is safe, higher can lose steps.",
+   "axes": {
+    "X": {
+     "default": 500,
+     "min": 50,
+     "max": 600,
+     "step": 10
+    },
+    "Y": {
+     "default": 500,
+     "min": 50,
+     "max": 600,
+     "step": 10
+    },
+    "Z": {
+     "default": 5,
+     "min": 1,
+     "max": 10,
+     "step": 0.5
+    },
+    "E": {
+     "default": 25,
+     "min": 5,
+     "max": 50,
+     "step": 1
+    }
+   },
+   "codes": [
+    "M203"
+   ]
+  },
+  {
+   "id": "max_accel",
+   "category": "speed",
+   "name": "Top acceleration",
+   "help": "How fast each direction may gain speed at most.",
+   "kind": "value",
+   "set": "M201 X{} Y{} Z{} E{}",
+   "read": "M201",
+   "reply": "  M201 X500.0000 Y500.0000 Z100.0000 E5000.0000",
+   "unit": "mm/s2",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "Higher than X6000 Y6000 Z200 E20000 is lowered (LIMITED_MAX_ACCEL_EDITING)",
+   "saved_by_M500": "M500",
+   "while_printing": "care",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/config/M200-M205.cpp:126-200; module/planner.cpp:3287-3303",
+   "notes": "X and Y are only 500 now. That is the real brake of this printer, also when \"Print acceleration\" is higher. Raise it only together with the vibration calibration.",
+   "axes": {
+    "X": {
+     "default": 500,
+     "min": 100,
+     "max": 6000,
+     "step": 100
+    },
+    "Y": {
+     "default": 500,
+     "min": 100,
+     "max": 6000,
+     "step": 100
+    },
+    "Z": {
+     "default": 100,
+     "min": 10,
+     "max": 200,
+     "step": 10
+    },
+    "E": {
+     "default": 5000,
+     "min": 100,
+     "max": 20000,
+     "step": 100
+    }
+   },
+   "codes": [
+    "M201"
+   ]
+  },
+  {
+   "id": "accel_print",
+   "category": "speed",
+   "name": "Print acceleration",
+   "help": "How quickly the head gains speed while it prints. Lower is calmer and slower.",
+   "kind": "value",
+   "set": "M204 P{}",
+   "read": "M204",
+   "reply": "  M204 P500.0000 R500.0000 T500.0000",
+   "unit": "mm/s2",
+   "default": 500,
+   "min": 100,
+   "max": 6000,
+   "step": 100,
+   "hard_limits": "None (menu minimum 25). Never above \"Top acceleration\"",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/config/M200-M205.cpp:252-300",
+   "notes": "Slicer files usually set this themselves.",
+   "axes": null,
+   "codes": [
+    "M204"
+   ]
+  },
+  {
+   "id": "accel_travel",
+   "category": "speed",
+   "name": "Travel acceleration",
+   "help": "How quickly the head gains speed when it moves without printing.",
+   "kind": "value",
+   "set": "M204 T{}",
+   "read": "M204",
+   "reply": "  M204 P500.0000 R500.0000 T500.0000",
+   "unit": "mm/s2",
+   "default": 500,
+   "min": 100,
+   "max": 6000,
+   "step": 100,
+   "hard_limits": "None (menu minimum 25)",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/config/M200-M205.cpp:252-300",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M204"
+   ]
+  },
+  {
+   "id": "accel_retract",
+   "category": "speed",
+   "name": "Retract acceleration",
+   "help": "How quickly the filament is pulled back.",
+   "kind": "value",
+   "set": "M204 R{}",
+   "read": "M204",
+   "reply": "  M204 P500.0000 R500.0000 T500.0000",
+   "unit": "mm/s2",
+   "default": 500,
+   "min": 100,
+   "max": 5000,
+   "step": 100,
+   "hard_limits": "None (menu minimum 100)",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/config/M200-M205.cpp:252-300",
+   "notes": "M204 S sets print and travel together.",
+   "axes": null,
+   "codes": [
+    "M204"
+   ]
+  },
+  {
+   "id": "junction_dev",
+   "category": "speed",
+   "name": "Corner speed",
+   "help": "How fast the head goes around corners. Smaller is calmer.",
+   "kind": "value",
+   "set": "M205 J{mm}",
+   "read": "M205",
+   "reply": "  M205 B20000 S0.0000 T0.0000 J0.0800",
+   "unit": "mm",
+   "default": 0.08,
+   "min": 0.01,
+   "max": 0.3,
+   "step": 0.01,
+   "hard_limits": "0.01-0.3: \"?J out of range (0.01 to 0.3)\"",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/config/M200-M205.cpp:313-395",
+   "notes": "There is no \"jerk\" in this build: M205 X Y Z E do nothing.",
+   "axes": null,
+   "codes": [
+    "M205"
+   ]
+  },
+  {
+   "id": "min_speeds",
+   "category": "speed",
+   "name": "Lowest speeds",
+   "help": "The slowest allowed print and travel speed. Leave them at 0.",
+   "kind": "value",
+   "set": "M205 S{print} T{travel}",
+   "read": "M205",
+   "reply": "  M205 B20000 S0.0000 T0.0000 J0.0800",
+   "unit": "mm/s",
+   "default": "S0 T0",
+   "min": "S0 T0",
+   "max": "S10 T10",
+   "step": 1,
+   "hard_limits": "None",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/config/M200-M205.cpp:313-395",
+   "notes": "Recommendation: only on the last \"expert\" page.",
+   "axes": null,
+   "codes": [
+    "M205"
+   ]
+  },
+  {
+   "id": "min_segment",
+   "category": "speed",
+   "name": "Shortest move time",
+   "help": "Slows down when the file has very many tiny moves. Leave it as it is.",
+   "kind": "value",
+   "set": "M205 B{microseconds}",
+   "read": "M205",
+   "reply": "  M205 B20000 S0.0000 T0.0000 J0.0800",
+   "unit": "us",
+   "default": 20000,
+   "min": 0,
+   "max": 50000,
+   "step": 1000,
+   "hard_limits": "None",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/config/M200-M205.cpp:313-395",
+   "notes": "Expert page.",
+   "axes": null,
+   "codes": [
+    "M205"
+   ]
+  },
+  {
+   "id": "advance_k",
+   "category": "quality",
+   "name": "Pressure advance",
+   "help": "Sharper corners: evens out the plastic pressure in the nozzle.",
+   "kind": "value",
+   "set": "M900 K{}",
+   "read": "M900",
+   "reply": "echo:Advance K=0.0000   (M503: \"  M900 K0.0000\")",
+   "unit": "mm per mm/s",
+   "default": 0,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "hard_limits": "0-10: \"?K value out of range (0-10).\"",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/advance/M900.cpp:48-185; Configuration_adv.h ADVANCE_K 0.0",
+   "notes": "0 = off. Direct drive is usually between 0.02 and 0.1 (general knowledge, not from the source). A slicer file can overwrite it.",
+   "axes": null,
+   "codes": [
+    "M900"
+   ]
+  },
+  {
+   "id": "fw_retract",
+   "category": "quality",
+   "name": "Printer retraction",
+   "help": "Pull-back used when the slicer lets the printer do it (G10/G11).",
+   "kind": "value",
+   "set": "M207 S{mm} F{mm/min} Z{mm}",
+   "read": "M207",
+   "reply": "  M207 S1.0000 F2700.0000 W13.0000 Z0.0000",
+   "unit": "mm",
+   "default": "S1 F2700 Z0",
+   "min": "S0 F600 Z0",
+   "max": "S5 F3600 Z2",
+   "step": "0.1 / 60 / 0.1",
+   "hard_limits": "None (menu S 0-100, F 1-999 mm/s, Z 0-999)",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/fwretract/M207-M209.cpp:38-45; feature/fwretract.cpp",
+   "notes": "Only works if the slicer has \"firmware retraction\" on. F is mm per MINUTE here. W is for two nozzles: hide it. Try it: G10, then G11.",
+   "axes": null,
+   "codes": [
+    "M207",
+    "G10",
+    "G11"
+   ]
+  },
+  {
+   "id": "fw_recover",
+   "category": "quality",
+   "name": "Printer push forward",
+   "help": "How the plastic is pushed forward again after a pull-back.",
+   "kind": "value",
+   "set": "M208 S{extra mm} F{mm/min}",
+   "read": "M208",
+   "reply": "  M208 S0.0000 F480.0000 W0.0000 R480.0000",
+   "unit": "mm",
+   "default": "S0 F480",
+   "min": "S-0.5 F300",
+   "max": "S0.5 F3600",
+   "step": "0.01 / 60",
+   "hard_limits": "None (menu S -100..100)",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/fwretract/M207-M209.cpp:55-62",
+   "notes": "W and R are for two nozzles: hide them.",
+   "axes": null,
+   "codes": [
+    "M208"
+   ]
+  },
+  {
+   "id": "steps",
+   "category": "quality",
+   "name": "Steps per mm",
+   "help": "Makes sizes exact. Only E (filament) is normally ever changed.",
+   "kind": "value",
+   "set": "M92 X{} Y{} Z{} E{}",
+   "read": "M92",
+   "reply": "  M92 X80.0000 Y80.0000 Z800.0000 E93.0000",
+   "unit": "steps/mm",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "None (menu 5-9999)",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/config/M92.cpp",
+   "notes": "A wrong Z value drives the nozzle into the bed. Offer a helper for E: \"ask for 100 mm, measure, enter the measured length\", new = old x 100 / measured.",
+   "axes": {
+    "X": {
+     "default": 80,
+     "min": 40,
+     "max": 200,
+     "step": 0.01
+    },
+    "Y": {
+     "default": 80,
+     "min": 40,
+     "max": 200,
+     "step": 0.01
+    },
+    "Z": {
+     "default": 800,
+     "min": 200,
+     "max": 1600,
+     "step": 0.1
+    },
+    "E": {
+     "default": 93,
+     "min": 50,
+     "max": 1000,
+     "step": 0.1
+    }
+   },
+   "codes": [
+    "M92"
+   ]
+  },
+  {
+   "id": "skew",
+   "category": "quality",
+   "name": "Square correction",
+   "help": "Corrects a frame that is not exactly square.",
+   "kind": "value",
+   "set": "M852 I{factor}",
+   "read": "M852",
+   "reply": "  M852 I0.000000 ; XY",
+   "unit": "factor",
+   "default": 0,
+   "min": -0.05,
+   "max": 0.05,
+   "step": 0.0001,
+   "hard_limits": "-1..1",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/calibrate/M852.cpp:42-110",
+   "notes": "Better as a helper that asks for the measured diagonals of a test square. S is the same as I. Only XY, no Z.",
+   "axes": null,
+   "codes": [
+    "M852"
+   ]
+  },
+  {
+   "id": "shaper_x",
+   "category": "vib",
+   "name": "Calm left/right",
+   "help": "Vibration frequency in the left/right direction that the printer cancels. 0 = off.",
+   "kind": "value",
+   "set": "M593 X F{Hz}",
+   "read": "M593",
+   "reply": "  M593 X F0.0000 D0.1500",
+   "unit": "Hz",
+   "default": 0,
+   "min": 20,
+   "max": 100,
+   "step": 0.5,
+   "hard_limits": "0 or more than a tiny value. Built for 20 Hz and more: offer 0 or 20-100",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/input_shaping/M593.cpp:30-100",
+   "notes": "Normally written by the vibration calibration of this project. Setting it waits until the moves are finished. The type is fixed (ZV) in this firmware.",
+   "axes": null,
+   "codes": [
+    "M593"
+   ],
+   "zero_allowed": true
+  },
+  {
+   "id": "shaper_y",
+   "category": "vib",
+   "name": "Calm front/back",
+   "help": "Vibration frequency in the front/back direction that the printer cancels. 0 = off.",
+   "kind": "value",
+   "set": "M593 Y F{Hz}",
+   "read": "M593",
+   "reply": "  M593 Y F0.0000 D0.1500",
+   "unit": "Hz",
+   "default": 0,
+   "min": 20,
+   "max": 100,
+   "step": 0.5,
+   "hard_limits": "As above",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/input_shaping/M593.cpp:30-100",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M593"
+   ],
+   "zero_allowed": true
+  },
+  {
+   "id": "shaper_damp",
+   "category": "vib",
+   "name": "Damping",
+   "help": "How quickly the vibration fades. Normally left alone.",
+   "kind": "value",
+   "set": "M593 X D{} / M593 Y D{}",
+   "read": "M593",
+   "reply": "  M593 X F0.0000 D0.1500",
+   "unit": "",
+   "default": 0.15,
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "hard_limits": "0-1: \"?Zeta (D) value out of range (0-1)\"",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/input_shaping/M593.cpp:76-85",
+   "notes": "Without X or Y it changes both.",
+   "axes": null,
+   "codes": [
+    "M593"
+   ]
+  },
+  {
+   "id": "resonance_test",
+   "category": "vib",
+   "name": "Shake test",
+   "help": "Shakes one direction slower and then faster, to find where it vibrates most.",
+   "kind": "action",
+   "set": "M495 X S  |  M495 Y S  |  M495 Z S  (A, F, T, O, C, G change the test)",
+   "read": "M495",
+   "reply": "echo:M495 Resonance Test |   Axis: X |   Freq Range (F..T): 5.00 .. 100.00 Hz |   Octave Duration (O): 40.00 s |   Accel/Hz (A): 60.00",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "A at most 15 for Z, F from 5, T up to 200, O 20-60, C 1-8, G 0-100",
+   "saved_by_M500": "no",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/feature/resonance/M495_M496.cpp:63-160",
+   "notes": "Loud. The numbers in the reply are the defaults (resonance_generator.h:58-63). Home first. The project has a full calibration with a sensor already (Vibration page): keep that one in front, this only for the helper.",
+   "axes": null,
+   "codes": [
+    "M495"
+   ]
+  },
+  {
+   "id": "resonance_stop",
+   "category": "vib",
+   "name": "Stop the shake test",
+   "help": "Ends the shake test at once.",
+   "kind": "action",
+   "set": "M496",
+   "read": "direct",
+   "reply": "Resonance Test aborted.  or  No active Resonance Test to abort.",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/resonance/M495_M496.cpp:167-178",
+   "notes": "Works at once. Always visible while the test runs.",
+   "axes": null,
+   "codes": [
+    "M496"
+   ]
+  },
+  {
+   "id": "motor_current",
+   "category": "motor",
+   "name": "Motor strength",
+   "help": "Electric current of each motor. More is stronger but hotter and louder.",
+   "kind": "value",
+   "set": "M906 X{mA} Y{mA} Z{mA} E{mA}",
+   "read": "M906",
+   "reply": "X driver current: 580 | Y driver current: 650 | Z driver current: 580 | E driver current: 650   (M503: \"  M906 X580 Y650 Z580\" and \"  M906 T0 E650\")",
+   "unit": "mA",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "NONE in the command, 0 is ignored (menu 100-3000)",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/feature/trinamic/M906.cpp:60-190; lcd/menu/menu_tmc.cpp:35",
+   "notes": "The screen must keep the limits, the firmware does not. The rating of the motors in this printer is not known: 800 is my cautious choice, not a measured limit.",
+   "axes": {
+    "X": {
+     "default": 580,
+     "min": 300,
+     "max": 800,
+     "step": 10
+    },
+    "Y": {
+     "default": 650,
+     "min": 300,
+     "max": 800,
+     "step": 10
+    },
+    "Z": {
+     "default": 580,
+     "min": 300,
+     "max": 800,
+     "step": 10
+    },
+    "E": {
+     "default": 650,
+     "min": 300,
+     "max": 800,
+     "step": 10
+    }
+   },
+   "codes": [
+    "M906"
+   ]
+  },
+  {
+   "id": "stealthchop",
+   "category": "motor",
+   "name": "Quiet motors",
+   "help": "Quiet running for each motor. Off is louder but stronger.",
+   "kind": "toggle",
+   "set": "M569 S{0|1} X Y Z E",
+   "read": "M569",
+   "reply": "X driver mode:\tstealthChop | ... | E driver mode:\tspreadCycle   (M503: \"  M569 S1 X Y Z\")",
+   "unit": "",
+   "default": null,
+   "min": 0,
+   "max": 1,
+   "step": 1,
+   "hard_limits": "",
+   "saved_by_M500": "M500",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/trinamic/M569.cpp:36-165",
+   "notes": "Default: on for X, Y, Z, off for E. Pressure advance and a quiet E motor do not go well together (general knowledge, not found as a check in this Marlin).",
+   "axes": {
+    "X": {
+     "default": 1,
+     "min": 0,
+     "max": 1,
+     "step": 1
+    },
+    "Y": {
+     "default": 1,
+     "min": 0,
+     "max": 1,
+     "step": 1
+    },
+    "Z": {
+     "default": 1,
+     "min": 0,
+     "max": 1,
+     "step": 1
+    },
+    "E": {
+     "default": 0,
+     "min": 0,
+     "max": 1,
+     "step": 1
+    }
+   },
+   "codes": [
+    "M569"
+   ]
+  },
+  {
+   "id": "chopper",
+   "category": "motor",
+   "name": "Motor chopper timing",
+   "help": "Deep setting of the motor drivers. Leave it.",
+   "kind": "value",
+   "set": "M919 O{1..15} P{-3..12} S{1..8} X Y Z E",
+   "read": "M919",
+   "reply": "X chopper .toff: 4 .hend: 2 .hstrt: 1",
+   "unit": "",
+   "default": "O4 P2 S1",
+   "min": "O1 P-3 S1",
+   "max": "O15 P12 S8",
+   "step": 1,
+   "hard_limits": "O 1-15, P -3..12, S 1-8",
+   "saved_by_M500": "no",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/feature/trinamic/M919.cpp:59-190; feature/tmc_util.h:35",
+   "notes": "Lost at power off. Recommendation: Terminal only, or the last expert page.",
+   "axes": null,
+   "codes": [
+    "M919"
+   ]
+  },
+  {
+   "id": "driver_check",
+   "category": "motor",
+   "name": "Check the motor chips",
+   "help": "Asks each motor chip if it answers and shows its state.",
+   "kind": "info",
+   "set": "",
+   "read": "M122  (X Y Z E for one, I start again, V all registers)",
+   "reply": "A table with TAB between the columns X Y Z E, then: Testing X connection... OK",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "care",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/feature/trinamic/M122.cpp:50-70; feature/tmc_util.cpp:900-1110",
+   "notes": "Long answer (about 40 lines). Show OK / not OK for each motor, details behind a button.",
+   "axes": null,
+   "codes": [
+    "M122"
+   ]
+  },
+  {
+   "id": "idle_time",
+   "category": "safety",
+   "name": "Nozzle off when idle",
+   "help": "After this many seconds without moving, the nozzle turns off by itself. 0 = never.",
+   "kind": "value",
+   "set": "M86 S{seconds}",
+   "read": "M86",
+   "reply": "  M86 B60 E0 S600 T100",
+   "unit": "s",
+   "default": 600,
+   "min": 0,
+   "max": 1800,
+   "step": 60,
+   "hard_limits": "0-65535 (menu 0-999)",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/temp/M86_M87.cpp:36-79; feature/hotend_idle.cpp:49-115",
+   "notes": "Ask only for 0 (off). Show in minutes. Prints \"Hotend Idle Timeout\" when it works. The bed goes off 2 hours later (own change in marlin.patch).",
+   "axes": null,
+   "codes": [
+    "M86",
+    "M87"
+   ]
+  },
+  {
+   "id": "idle_temps",
+   "category": "safety",
+   "name": "Idle temperatures",
+   "help": "Which nozzle and bed temperature stays when the idle time is over.",
+   "kind": "value",
+   "set": "M86 E{nozzle} B{bed} T{from which temperature it counts}",
+   "read": "M86",
+   "reply": "  M86 B60 E0 S600 T100",
+   "unit": "C",
+   "default": "E0 B60 T100",
+   "min": "E0 B0 T50",
+   "max": "E150 B80 T170",
+   "step": 5,
+   "hard_limits": "\"?Idle Timeout (T) trigger temperature should be over n C.\" is only a warning",
+   "saved_by_M500": "M500",
+   "while_printing": "yes",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/temp/M86_M87.cpp:60-72",
+   "notes": "Keep E0.",
+   "axes": null,
+   "codes": [
+    "M86"
+   ]
+  },
+  {
+   "id": "motor_timeout",
+   "category": "safety",
+   "name": "Motors off when idle",
+   "help": "After this many seconds without moving, the motors turn off.",
+   "kind": "value",
+   "set": "M84 S{seconds}",
+   "read": "No query exists",
+   "reply": "-",
+   "unit": "s",
+   "default": 120,
+   "min": 0,
+   "max": 3600,
+   "step": 30,
+   "hard_limits": "0 = never",
+   "saved_by_M500": "no",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/control/M17_M18_M84.cpp:214-226; gcode/gcode.cpp:83",
+   "notes": "The bed motor (Z) stays on, so the bed does not sink. Not saved: the screen would have to send it at each start.",
+   "axes": null,
+   "codes": [
+    "M84",
+    "M18"
+   ]
+  },
+  {
+   "id": "kill_timeout",
+   "category": "safety",
+   "name": "Stop when forgotten",
+   "help": "Stops the whole printer after this many seconds without any command. 0 = never.",
+   "kind": "value",
+   "set": "M85 S{seconds}",
+   "read": "M85",
+   "reply": "Inactivity timeout 0 s.",
+   "unit": "s",
+   "default": 0,
+   "min": 1800,
+   "max": 7200,
+   "step": 60,
+   "hard_limits": "None. 0 = off",
+   "saved_by_M500": "no",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/control/M85.cpp:28-44",
+   "notes": "Ends in \"Printer halted\", so it must be switched off and on. The idle time above is the better protection: leave this at 0 or do not show it.",
+   "axes": null,
+   "codes": [
+    "M85"
+   ],
+   "zero_allowed": true
+  },
+  {
+   "id": "recover",
+   "category": "safety",
+   "name": "Go on after an error",
+   "help": "Lets the printer accept commands again after an error stop.",
+   "kind": "action",
+   "set": "M999  (S1: keep the commands in the queue)",
+   "read": "none",
+   "reply": "ok",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/control/M999.cpp:38-45",
+   "notes": "Does not help after \"Printer halted\": only power off and on does.",
+   "axes": null,
+   "codes": [
+    "M999"
+   ]
+  },
+  {
+   "id": "all_off",
+   "category": "safety",
+   "name": "Everything off",
+   "help": "Heaters off, fan and motors off. The power supply stays on.",
+   "kind": "action",
+   "set": "M81",
+   "read": "M105",
+   "reply": "ok T:21.38 /0.00 B:20.94 /0.00 @:0 B@:0",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/control/M80_M81.cpp:84-125",
+   "notes": "This printer cannot switch its own power off. The \"Turn off\" of this project waits until the nozzle is cool: keep that.",
+   "axes": null,
+   "codes": [
+    "M81"
+   ]
+  },
+  {
+   "id": "endstops_on",
+   "category": "safety",
+   "name": "Switches always on",
+   "help": "Watches the end switches also while printing.",
+   "kind": "toggle",
+   "set": "M120 (on) / M121 (off)",
+   "read": "No query",
+   "reply": "ok",
+   "unit": "",
+   "default": 0,
+   "min": 0,
+   "max": 1,
+   "step": 1,
+   "hard_limits": "",
+   "saved_by_M500": "no",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/control/M120_M121.cpp:29-34",
+   "notes": "Only for tests. Off is normal while printing, homing turns them on by itself. Recommendation: Terminal only.",
+   "axes": null,
+   "codes": [
+    "M120",
+    "M121"
+   ]
+  },
+  {
+   "id": "card_list",
+   "category": "card",
+   "name": "Files on board card",
+   "help": "Shows the files on the card in the printer board (not the screen).",
+   "kind": "info",
+   "set": "",
+   "read": "M20 L",
+   "reply": "Begin file list | CUBE.GCO 123456 \"Long name.gcode\" | End file list    (none: echo:No media)",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "care",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/sd/M20.cpp:44-53",
+   "notes": "The slot is at the board, so normal use is the stick in the screen or the Pi. M33 path gives the long name.",
+   "axes": null,
+   "codes": [
+    "M20",
+    "M33"
+   ]
+  },
+  {
+   "id": "card_print",
+   "category": "card",
+   "name": "Print from board card",
+   "help": "Starts a file from the card in the printer board.",
+   "kind": "action",
+   "set": "M23 {file} then M24 (or M32 {file})",
+   "read": "M27 (or M27 S{s} for automatic reports, M27 C for the name)",
+   "reply": "File opened: CUBE.GCO Size: 123456 | File selected | SD printing byte 1234/123456 | Not SD printing | Done printing file",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/sd/M23.cpp:44-50; gcode/sd/M24_M25.cpp:48-79; gcode/sd/M27.cpp:40-54",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M23",
+    "M24",
+    "M27",
+    "M32"
+   ]
+  },
+  {
+   "id": "card_delete",
+   "category": "card",
+   "name": "Delete file on card",
+   "help": "Deletes one file from the card in the printer board.",
+   "kind": "action",
+   "set": "M30 {file}",
+   "read": "direct",
+   "reply": "File deleted:CUBE.GCO  or  Deletion failed, File: CUBE.GCO.",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/sd/M30.cpp:36-40; sd/cardreader.cpp removeFile",
+   "notes": "Cannot be undone: needs its own question.",
+   "axes": null,
+   "codes": [
+    "M30"
+   ]
+  },
+  {
+   "id": "card_mount",
+   "category": "card",
+   "name": "Card in / out",
+   "help": "Prepares the card for use, or for safe removal.",
+   "kind": "action",
+   "set": "M21 (in) / M22 (out)",
+   "read": "direct",
+   "reply": "SD card ok  /  SD card released  /  No SD card",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/sd/M21_M22.cpp:37-53; core/language.h:174-178",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M21",
+    "M22"
+   ]
+  },
+  {
+   "id": "stats",
+   "category": "info",
+   "name": "Print statistics",
+   "help": "How many prints, how many hours and how much filament so far.",
+   "kind": "info",
+   "set": "",
+   "read": "M78",
+   "reply": "Stats: Prints: 12, Finished: 10, Failed: 2 | Stats: Total time: 3d 4h 5m, Longest job: 9h 1m 2s | Stats: Filament used: 123.45m",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "own",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/stats/M75-M78.cpp:83-95; module/printcounter.cpp",
+   "notes": "Saved by itself. Prints from the screen or the Pi count only if M75 (start), M76 (pause) and M77 (end) are sent.",
+   "axes": null,
+   "codes": [
+    "M78",
+    "M75",
+    "M76",
+    "M77"
+   ]
+  },
+  {
+   "id": "stats_reset",
+   "category": "info",
+   "name": "Clear statistics",
+   "help": "Sets all print counters back to zero.",
+   "kind": "action",
+   "set": "M78 S78",
+   "read": "M78",
+   "reply": "as Print statistics",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "own",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/stats/M75-M78.cpp:84-89",
+   "notes": "Cannot be undone: needs its own question.",
+   "axes": null,
+   "codes": [
+    "M78"
+   ]
+  },
+  {
+   "id": "about",
+   "category": "info",
+   "name": "About this printer",
+   "help": "Name, firmware version and what this printer can do.",
+   "kind": "info",
+   "set": "",
+   "read": "M115",
+   "reply": "FIRMWARE_NAME:Marlin ... MACHINE_TYPE:... EXTRUDER_COUNT:1 UUID:... | Cap:EEPROM:1 | Cap:AUTOREPORT_TEMP:1 | ... | area:{full:{min:{...},max:{...}},work:{...}}",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "care",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/host/M115.cpp:77-280",
+   "notes": "The screen already reads this at the start. Thermistor numbers and limits of Marlin's info pages are fixed: write them in the screen (nozzle 0-240, bed 0-115).",
+   "axes": null,
+   "codes": [
+    "M115"
+   ]
+  },
+  {
+   "id": "position",
+   "category": "info",
+   "name": "Where is the head",
+   "help": "Shows the present place of the head and the bed.",
+   "kind": "info",
+   "set": "",
+   "read": "M114 (D for details), or M154 S{s} for automatic reports",
+   "reply": "X:120.0000 Y:115.0000 Z:10.0000 E:0.0000 Count X:9600 Y:9200 Z:8000",
+   "unit": "mm",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "yes",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/host/M114.cpp; gcode/host/M154.cpp:33-40",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M114",
+    "M154"
+   ]
+  },
+  {
+   "id": "save",
+   "category": "save",
+   "name": "Save settings",
+   "help": "Keeps all changed settings, also after switching off.",
+   "kind": "action",
+   "set": "M500",
+   "read": "direct",
+   "reply": "echo:Settings Stored (650 bytes; crc 12345)  or  Error:Error writing to EEPROM!",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/eeprom/M500-M504.cpp:35-39; module/settings.cpp:1966,1975",
+   "notes": "Saves everything at once, also other changed values, and the active mesh. Best: the screen shows \"not saved yet\" and saves when a page closes.",
+   "axes": null,
+   "codes": [
+    "M500"
+   ]
+  },
+  {
+   "id": "load",
+   "category": "save",
+   "name": "Undo my changes",
+   "help": "Goes back to the settings that were saved last.",
+   "kind": "action",
+   "set": "M501",
+   "read": "M503",
+   "reply": "as All settings",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/eeprom/M500-M504.cpp:42-47",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M501"
+   ]
+  },
+  {
+   "id": "factory",
+   "category": "save",
+   "name": "Factory settings",
+   "help": "Sets everything back to how the printer was built. Your calibration is gone.",
+   "kind": "action",
+   "set": "M502 (then M500 to keep it)",
+   "read": "M503",
+   "reply": "echo:Hardcoded Default Settings Loaded",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/eeprom/M500-M504.cpp:49-54; module/settings.cpp:3539-4070",
+   "notes": "Also puts the probe height back to -2.1, which can press the nozzle into the bed. Save the present values first, for example by storing the M503 list on the stick.",
+   "axes": null,
+   "codes": [
+    "M502"
+   ]
+  },
+  {
+   "id": "show_all",
+   "category": "save",
+   "name": "All settings",
+   "help": "Lists every setting of the printer.",
+   "kind": "info",
+   "set": "",
+   "read": "M503  (S0: without headings, C: also check the memory)",
+   "reply": "echo:; Steps per unit: | echo:  M92 X80.0000 Y80.0000 Z800.0000 E93.0000 | ...",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "care",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/eeprom/M500-M504.cpp:63-75; module/settings.cpp:4080-4420; gcode/gcode.cpp:111-126",
+   "notes": "One command that fills all pages of the screen. Read it once, then only the changed lines. M503 S0 is easier to store as a backup file.",
+   "axes": null,
+   "codes": [
+    "M503"
+   ]
+  },
+  {
+   "id": "eeprom_check",
+   "category": "save",
+   "name": "Check the memory",
+   "help": "Checks that the stored settings are not damaged.",
+   "kind": "action",
+   "set": "M504",
+   "read": "direct",
+   "reply": "echo:EEPROM OK",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/eeprom/M500-M504.cpp:96-99",
+   "notes": "",
+   "axes": null,
+   "codes": [
+    "M504"
+   ]
+  },
+  {
+   "id": "fw_update",
+   "category": "save",
+   "name": "Install firmware",
+   "help": "Restarts the printer board. A new firmware.bin on its card is then installed.",
+   "kind": "action",
+   "set": "M997",
+   "read": "none",
+   "reply": "(restart)",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/control/M997.cpp:34-40; HAL/STM32/HAL.cpp:187-222",
+   "notes": "It is only a restart; the installing is done by the boot program of the board. Heaters go off. Also useful as \"Restart the printer board\".",
+   "axes": null,
+   "codes": [
+    "M997"
+   ]
+  },
+  {
+   "id": "macro_run",
+   "category": "macro",
+   "name": "Own buttons",
+   "help": "Up to five own commands, each on one button.",
+   "kind": "action",
+   "set": "M810 ... M814",
+   "read": "M820",
+   "reply": "echo:; Stored macros: | echo:M810 G28|G1 Z10     (or: None)",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "5 places, 50 characters each",
+   "saved_by_M500": "no",
+   "while_printing": "care",
+   "risk": "none",
+   "confirm": false,
+   "who": "daily",
+   "source": "gcode/feature/macro/M810-M819.cpp:63-90; gcode/feature/macro/M820.cpp:34-48",
+   "notes": "LOST at power off in this build. Better: the screen keeps the commands on its stick and sends them. Then the names and icons are possible too.",
+   "axes": null,
+   "codes": [
+    "M810",
+    "M811",
+    "M812",
+    "M813",
+    "M814",
+    "M820"
+   ]
+  },
+  {
+   "id": "macro_edit",
+   "category": "macro",
+   "name": "Change own buttons",
+   "help": "Writes the commands behind an own button.",
+   "kind": "text",
+   "set": "M810 {commands, | between them}",
+   "read": "M820",
+   "reply": "as Own buttons",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "50 characters",
+   "saved_by_M500": "no",
+   "while_printing": "no",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "gcode/feature/macro/M810-M819.cpp:63-90",
+   "notes": "GCODE_MACROS_IN_EEPROM would save them (see the list of switched-off options).",
+   "axes": null,
+   "codes": [
+    "M810",
+    "M811",
+    "M812",
+    "M813",
+    "M814"
+   ]
+  },
+  {
+   "id": "switches",
+   "category": "diag",
+   "name": "Check the switches",
+   "help": "Shows if the end switches and the height sensor are pressed.",
+   "kind": "info",
+   "set": "",
+   "read": "M119",
+   "reply": "Reporting endstop status | x_max: open | y_max: open | z_probe: TRIGGERED",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "care",
+   "risk": "none",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/host/M119.cpp:29-31; module/endstops.cpp:380-460",
+   "notes": "Repeat it once a second while the page is open.",
+   "axes": null,
+   "codes": [
+    "M119"
+   ]
+  },
+  {
+   "id": "debug_flags",
+   "category": "diag",
+   "name": "Debug messages",
+   "help": "Extra messages for searching errors, and a test run without heating and plastic.",
+   "kind": "choice",
+   "set": "M111 S{sum of 1 echo, 2 info, 4 errors, 8 dry run, 16 talk}",
+   "read": "M111",
+   "reply": "echo:DEBUG:Off  /  echo:DEBUG:INFO,ERRORS",
+   "unit": "",
+   "default": null,
+   "min": 0,
+   "max": 31,
+   "step": 1,
+   "hard_limits": "0-255",
+   "saved_by_M500": "no",
+   "while_printing": "no",
+   "risk": "ruin",
+   "confirm": false,
+   "who": "helper",
+   "source": "gcode/control/M111.cpp:29-82",
+   "notes": "Useful part: \"Dry run\" (8). Show it only as that, if at all. Off after a restart.",
+   "axes": null,
+   "codes": [
+    "M111"
+   ]
+  },
+  {
+   "id": "terminal",
+   "category": "diag",
+   "name": "Terminal",
+   "help": "Type any command yourself. For the helper.",
+   "kind": "text",
+   "set": "any",
+   "read": "-",
+   "reply": "-",
+   "unit": "",
+   "default": null,
+   "min": null,
+   "max": null,
+   "step": null,
+   "hard_limits": "",
+   "saved_by_M500": "n/a",
+   "while_printing": "care",
+   "risk": "damage",
+   "confirm": true,
+   "who": "helper",
+   "source": "",
+   "notes": "Catches everything in the separate list below. The screen had it already.",
+   "axes": null,
+   "codes": []
+  }
+ ],
+ "not_a_menu_option": [
+  {
+   "codes": [
+    "G0",
+    "G1"
+   ],
+   "parameters": "X Y Z E F",
+   "reason": "Moves inside print files. The Move page uses G1 itself."
+  },
+  {
+   "codes": [
+    "G2",
+    "G3"
+   ],
+   "parameters": "X Y Z E F I J R P",
+   "reason": "Curves inside print files."
+  },
+  {
+   "codes": [
+    "G4"
+   ],
+   "parameters": "P{ms} S{s}",
+   "reason": "Waiting time inside files."
+  },
+  {
+   "codes": [
+    "G21"
+   ],
+   "parameters": "-",
+   "reason": "Millimetres. Does nothing here, there are no inches."
+  },
+  {
+   "codes": [
+    "G92"
+   ],
+   "parameters": "X Y Z E",
+   "reason": "Files use it for the filament counter. As a menu item it only gives wrong positions; \"Zero position shift\" is the right way."
+  },
+  {
+   "codes": [
+    "M0",
+    "M1"
+   ],
+   "parameters": "P{ms} S{s} text",
+   "reason": "A file asks for a button press. Not a setting, but the screen MUST show the question: M108 or M876 S0 goes on."
+  },
+  {
+   "codes": [
+    "M26"
+   ],
+   "parameters": "S{byte}",
+   "reason": "Jump to a place in a file. Only for programs."
+  },
+  {
+   "codes": [
+    "M28",
+    "M29",
+    "M928"
+   ],
+   "parameters": "file name",
+   "reason": "Write a file to the board card over the cable. Very slow, only for programs."
+  },
+  {
+   "codes": [
+    "M75",
+    "M76",
+    "M77"
+   ],
+   "parameters": "-",
+   "reason": "Print timer. The screen sends them for its own prints, no button."
+  },
+  {
+   "codes": [
+    "M110"
+   ],
+   "parameters": "N",
+   "reason": "Line numbers between computer and printer."
+  },
+  {
+   "codes": [
+    "M113"
+   ],
+   "parameters": "S{0..60}, reply echo:M113 S2",
+   "reason": "How often the printer says \"busy\". Set to 2 seconds (Configuration.h:2601). No use for a person."
+  },
+  {
+   "codes": [
+    "M117"
+   ],
+   "parameters": "-",
+   "reason": "Status text. This firmware has no status line and ignores it (gcode.cpp, HAS_STATUS_MESSAGE is not defined). The screen catches M117 from its own files."
+  },
+  {
+   "codes": [
+    "M118"
+   ],
+   "parameters": "A1 E1 Pn text",
+   "reason": "Sends a text back. Only for programs."
+  },
+  {
+   "codes": [
+    "M400"
+   ],
+   "parameters": "-",
+   "reason": "Waits until all moves are done. Used inside other functions."
+  },
+  {
+   "codes": [
+    "M876"
+   ],
+   "parameters": "S{0|1}",
+   "reason": "Answer to a question of the printer. The screen sends it, no own button."
+  },
+  {
+   "codes": [
+    "M1001"
+   ],
+   "parameters": "-",
+   "reason": "Internal: end of a print from the board card."
+  },
+  {
+   "codes": [
+    "T"
+   ],
+   "parameters": "0",
+   "reason": "Choose the tool. There is only one."
+  },
+  {
+   "codes": [
+    "M82",
+    "M83"
+   ],
+   "parameters": "-",
+   "reason": "Filament counting mode. Used inside \"Push or pull filament\"."
+  },
+  {
+   "codes": [
+    "G90",
+    "G91"
+   ],
+   "parameters": "-",
+   "reason": "Counting mode for moves. Used inside Move."
+  },
+  {
+   "codes": [
+    "M205"
+   ],
+   "parameters": "X Y Z E",
+   "reason": "Jerk: does not exist with junction deviation. Only B S T J work."
+  },
+  {
+   "codes": [
+    "M815",
+    "M816",
+    "M817",
+    "M818",
+    "M819"
+   ],
+   "parameters": "-",
+   "reason": "Own commands 6 to 10: accepted but without effect, only 5 places exist (GCODE_MACROS_SLOTS 5)."
+  }
+ ],
+ "switched_off": [
+  {
+   "id": "g35",
+   "name": "Bed screw helper",
+   "option": "ASSISTED_TRAMMING",
+   "codes": [
+    "G35"
+   ],
+   "verdict": "on-recommended",
+   "explanation": "G35 measures 4 corners and says how far to turn each knob: \"Turn Front-Right CCW by 0 turns and 12 minutes\" (minutes as on a clock). Also set TRAMMING_POINT_XY (keep every point where the sensor reaches, about X20-198 Y20-205), TRAMMING_SCREW_THREAD and REPORT_TRAMMING_MM. Without it, G30 at each corner gives the numbers and the screen must do the sums.",
+   "risk": "Low. The thread and turning direction of the bed screws must be checked, or it says the wrong way.",
+   "who": "daily",
+   "condition": "gcode.cpp G35",
+   "flash_bytes": 1076,
+   "ram_bytes": 0,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "m710",
+   "name": "Case fan",
+   "option": "CONTROLLER_FAN_EDITABLE",
+   "codes": [
+    "M710"
+   ],
+   "verdict": "on-recommended",
+   "explanation": "M710 S{active 0-255} I{idle 0-255} A{auto 0|1} D{seconds}. Reply \"  M710 S255 I0 A1 D60 ; (100% 0%)\". Saved by M500. Today fixed at 100 % while motors run plus 60 s.",
+   "risk": "Medium: this fan cools the motor chips. The screen must not go below about 50 %.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 492,
+   "ram_bytes": 8,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "m913",
+   "name": "Quiet until this speed",
+   "option": "HYBRID_THRESHOLD",
+   "codes": [
+    "M913"
+   ],
+   "verdict": "on-optional",
+   "explanation": "M913 X Y Z E {mm/s}: above this speed the motor changes from quiet to strong. Saved by M500.",
+   "risk": "Medium: wrong values can make a motor click or lose steps when it changes. Needs a test on the printer.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 1592,
+   "ram_bytes": 16,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "m911",
+   "name": "Motor chip watch",
+   "option": "MONITOR_DRIVER_STATUS",
+   "codes": [
+    "M911",
+    "M912"
+   ],
+   "verdict": "on-optional",
+   "explanation": "Watches the motor chips for heat and lowers the current by itself. M911 reports, M912 clears.",
+   "risk": "Medium: STOP_ON_ERROR is on in Configuration_adv.h and can stop a print, and it changes the motor current by itself. Test first.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 4172,
+   "ram_bytes": 28,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "m425",
+   "name": "Play in the belts",
+   "option": "BACKLASH_COMPENSATION and BACKLASH_GCODE",
+   "codes": [
+    "M425"
+   ],
+   "verdict": "on-optional",
+   "explanation": "M425 X Y Z {mm} F{0-1} S{mm}. Reply \"  M425 F0.0000 [S..] X.. Y.. Z..\". Off until F is above 0.",
+   "risk": "Low while F is 0. Belts normally do not need it.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 1804,
+   "ram_bytes": 48,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "m423",
+   "name": "Twisted X rail",
+   "option": "X_AXIS_TWIST_COMPENSATION",
+   "codes": [
+    "M423"
+   ],
+   "verdict": "on-optional",
+   "explanation": "Corrects a twisted front beam at 3 points: M423 X{0-2} Z{mm}, A{start} I{spacing}, R clears. The guide itself is a display menu, the screen can do it with G30 and paper. Reply \"  M423 A.. I..\" and \"  M423 X0 Z+0.0000\".",
+   "risk": "Medium: wrong values tilt the first layer. The mesh covers most of it.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 1088,
+   "ram_bytes": 24,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "macro",
+   "name": "Keep own buttons",
+   "option": "GCODE_MACROS_IN_EEPROM",
+   "codes": [
+    "M810",
+    "M811",
+    "M812",
+    "M813",
+    "M814"
+   ],
+   "verdict": "on-recommended",
+   "explanation": "Then M500 keeps the five commands. Not needed if the screen stores them on its own stick, which also allows names and icons.",
+   "risk": "Low. Uses 250 bytes of the settings memory.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 68,
+   "ram_bytes": 0,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "m210",
+   "name": "Homing speed",
+   "option": "EDITABLE_HOMING_FEEDRATE",
+   "codes": [
+    "M210"
+   ],
+   "verdict": "on-recommended",
+   "explanation": "M210 X Y Z {mm/min}. Today fixed: 20 mm/s for X and Y, 4 mm/s for Z.",
+   "risk": "Low with limits in the screen (X/Y 10-50 mm/s, Z 2-4 mm/s). Too fast hits the switch hard.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 424,
+   "ram_bytes": 12,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "m920",
+   "name": "Homing strength",
+   "option": "EDITABLE_HOMING_CURRENT",
+   "codes": [
+    "M920"
+   ],
+   "verdict": "on-optional",
+   "explanation": "M920 X Y Z {mA}. Today the same as the normal current.",
+   "risk": "Low, but no use here: the switches are real ones, no sensorless homing.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 580,
+   "ram_bytes": 8,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "m200l",
+   "name": "Plastic limit",
+   "option": "VOLUMETRIC_EXTRUDER_LIMIT",
+   "codes": [
+    "M200"
+   ],
+   "verdict": "no",
+   "explanation": "M200 L{mm3/s} slows down when more plastic is wanted than the nozzle can melt. Does not build here: inc/SanityCheck.h:2010 forbids it together with MIN_STEPS_PER_SEGMENT above 1. The slicer has the same limit.",
+   "risk": "Medium",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": "does not build as it is"
+  },
+  {
+   "id": "m201f",
+   "name": "Zigzag limit",
+   "option": "XY_FREQUENCY_LIMIT",
+   "codes": [
+    "M201"
+   ],
+   "verdict": "on-optional",
+   "explanation": "M201 F{Hz} S/G{%} slows down very short zigzags.",
+   "risk": "Low, but input shaping and top acceleration do this job.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 532,
+   "ram_bytes": 44,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "hs",
+   "name": "Fast height sensor",
+   "option": "BLTOUCH_HS_MODE",
+   "codes": [
+    "M401"
+   ],
+   "verdict": "no",
+   "explanation": "M401 S{0|1}: pin stays out between points, measuring is faster.",
+   "risk": "HIGH here: owners of this board report missed triggers (docs/FIRST-START.md step 5). Do not turn on.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 480,
+   "ram_bytes": 0,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "pass",
+   "name": "Printer code",
+   "option": "PASSWORD_FEATURE",
+   "codes": [
+    "M510",
+    "M511",
+    "M512"
+   ],
+   "verdict": "gcode",
+   "explanation": "Lock the SCREEN with a code instead. The lock of Marlin would also lock the Pi and the screen itself out.",
+   "risk": "High: a forgotten code blocks the printer.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 600,
+   "ram_bytes": 8,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "sla",
+   "name": "Soft pressure advance",
+   "option": "SMOOTH_LIN_ADVANCE",
+   "codes": [
+    "M900"
+   ],
+   "verdict": "on-later",
+   "explanation": "M900 U{seconds} softens the filament motor.",
+   "risk": "Medium: changes how every print behaves, needs new tuning.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 1600,
+   "ram_bytes": 444,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "nle",
+   "name": "Flow at high speed",
+   "option": "NONLINEAR_EXTRUSION",
+   "codes": [
+    "M592"
+   ],
+   "verdict": "on-later",
+   "explanation": "M592 S A B C: more plastic at high filament speed.",
+   "risk": "Medium: needs measurements nobody of the daily users can do.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 712,
+   "ram_bytes": 36,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "m209",
+   "name": "Automatic retraction",
+   "option": "FWRETRACT_AUTORETRACT",
+   "codes": [
+    "M209"
+   ],
+   "verdict": "no",
+   "explanation": "M209 S1 turns every filament pull in a file into the printer's own one.",
+   "risk": "Medium: can spoil normal slicer files. G10/G11 are enough.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 380,
+   "ram_bytes": 0,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "pins",
+   "name": "Test the pins",
+   "option": "PINS_DEBUGGING",
+   "codes": [
+    "M43"
+   ],
+   "verdict": "no",
+   "explanation": "M43 watches or switches pins of the board.",
+   "risk": "High: can switch heaters on. Only in a test firmware.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 9880,
+   "ram_bytes": 4,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "ftm",
+   "name": "Other motion system",
+   "option": "FT_MOTION",
+   "codes": [
+    "M493",
+    "M494"
+   ],
+   "verdict": "on-later",
+   "explanation": "M493/M494: other way to move with more shaper types (EI, MZV and others).",
+   "risk": "High: a different motion system, everything would have to be tested and tuned again. The vibration calibration of this project writes M593.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": 14204,
+   "ram_bytes": 4124,
+   "cost_note": "measured by a test build"
+  },
+  {
+   "id": "preheat",
+   "name": "Presets in Marlin",
+   "option": "(HAS_PREHEAT)",
+   "codes": [
+    "M145"
+   ],
+   "verdict": "impossible",
+   "explanation": "Marlin compiles the presets only with its own menus (inc/Conditionals-5-post.h:3135-3170). The screen keeps them.",
+   "risk": "none",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "sound",
+   "name": "Sounds",
+   "option": "(HAS_SOUND)",
+   "codes": [
+    "M300"
+   ],
+   "verdict": "gcode",
+   "explanation": "The board has no beeper in this setup. The screen has one and handles M300 from its own files; loudness and which sounds is a screen setting.",
+   "risk": "none",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "ledlight",
+   "name": "Case light",
+   "option": "CASE_LIGHT_ENABLE",
+   "codes": [
+    "M355"
+   ],
+   "verdict": "hardware",
+   "explanation": "No light and no pin assigned. Reply would be \"echo:Case light: OFF\".",
+   "risk": "Needs a lamp and a free output.",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "leds",
+   "name": "Color lights",
+   "option": "NEOPIXEL_LED / RGB_LED",
+   "codes": [
+    "M150"
+   ],
+   "verdict": "hardware",
+   "explanation": "No LED strip. The knob light of the screen is a screen setting.",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "runout",
+   "name": "Filament watch",
+   "option": "FILAMENT_RUNOUT_SENSOR",
+   "codes": [
+    "M412"
+   ],
+   "verdict": "hardware",
+   "explanation": "No sensor mounted. M412 S{0|1} D{mm}. Worth it if a sensor is added: then also M600 by itself.",
+   "risk": "Without a sensor it stops every print.",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "plr",
+   "name": "Go on after power loss",
+   "option": "POWER_LOSS_RECOVERY",
+   "codes": [
+    "M413",
+    "M1000"
+   ],
+   "verdict": "no",
+   "explanation": "Only for prints from the card in the printer board, not from the Pi or the screen stick. The screen firmware has its own.",
+   "risk": "Writes the card all the time.",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "power",
+   "name": "Power meter",
+   "option": "POWER_MONITOR_*",
+   "codes": [
+    "M430"
+   ],
+   "verdict": "hardware",
+   "explanation": "No sensor for current or voltage on this board.",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "mfan",
+   "name": "Fan speed check",
+   "option": "FAN*_TACHO",
+   "codes": [
+    "M123"
+   ],
+   "verdict": "hardware",
+   "explanation": "Fans have no speed wire.",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "psu",
+   "name": "Power on/off",
+   "option": "PSU_CONTROL",
+   "codes": [
+    "M80"
+   ],
+   "verdict": "hardware",
+   "explanation": "The power supply is switched by hand. M81 only turns off heaters and motors.",
+   "risk": "",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "chamber",
+   "name": "Heated case",
+   "option": "TEMP_SENSOR_CHAMBER / COOLER / PROBE",
+   "codes": [
+    "M141",
+    "M191",
+    "M143",
+    "M193",
+    "M192",
+    "G76",
+    "M871"
+   ],
+   "verdict": "hardware",
+   "explanation": "No such heater or sensor.",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "multi",
+   "name": "More nozzles",
+   "option": "EXTRUDERS > 1, MMU, mixing",
+   "codes": [
+    "M217",
+    "M218",
+    "M605",
+    "M163",
+    "M164",
+    "M165",
+    "M166",
+    "M403",
+    "M704",
+    "M705",
+    "M706",
+    "M707",
+    "M708",
+    "M709"
+   ],
+   "verdict": "hardware",
+   "explanation": "One nozzle.",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "tool",
+   "name": "Laser and cutter",
+   "option": "CUTTER / COOLANT / AIR",
+   "codes": [
+    "M3",
+    "M4",
+    "M5",
+    "M7",
+    "M8",
+    "M9",
+    "M10",
+    "M11",
+    "M12"
+   ],
+   "verdict": "hardware",
+   "explanation": "A plastic printer.",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "mpc",
+   "name": "Other heat control",
+   "option": "MPCTEMP",
+   "codes": [
+    "M306"
+   ],
+   "verdict": "on-later",
+   "explanation": "MPC replaces PID for the nozzle.",
+   "risk": "High: other temperature control, needs a full test. PID with autotune is there.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": "not measured"
+  },
+  {
+   "id": "fanpid",
+   "name": "Heat control extra",
+   "option": "PID_EXTRUSION_SCALING / PID_FAN_SCALING",
+   "codes": [
+    "M301"
+   ],
+   "verdict": "on-later",
+   "explanation": "M301 C L F: more heat when the fan runs or much plastic flows.",
+   "risk": "Medium: new tuning.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": "not measured"
+  },
+  {
+   "id": "autotune_menu",
+   "name": "PID pages",
+   "option": "PID_EDIT_MENU, PID_AUTOTUNE_MENU",
+   "codes": [
+    "M301",
+    "M303",
+    "M304"
+   ],
+   "verdict": "gcode",
+   "explanation": "Display menus that were off. Everything works with plain G-code.",
+   "risk": "none",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "wizard",
+   "name": "First layer guide",
+   "option": "PROBE_OFFSET_WIZARD",
+   "codes": [
+    "M851",
+    "M290"
+   ],
+   "verdict": "gcode",
+   "explanation": "Display menu. The screen can do it with G28, G1, M290, M851.",
+   "risk": "none",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "tramm_lcd",
+   "name": "Bed corners page",
+   "option": "LCD_BED_TRAMMING",
+   "codes": [
+    "G30"
+   ],
+   "verdict": "gcode",
+   "explanation": "Display menu. The screen moves to the corners with G1 or measures with G30.",
+   "risk": "none",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "meshlcd",
+   "name": "Paper mesh",
+   "option": "UBL G29 P2 and P4",
+   "codes": [
+    "G29"
+   ],
+   "verdict": "impossible",
+   "explanation": "\"?P2 is only available when an LCD is present.\" The screen can do the same with G42, G1 Z and M421.",
+   "risk": "none",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "mfwinfo",
+   "name": "Info pages",
+   "option": "LCD_INFO_MENU",
+   "codes": [
+    "M115",
+    "M78"
+   ],
+   "verdict": "gcode",
+   "explanation": "Display menu. M115, M78, M122 and M119 have the same facts.",
+   "risk": "none",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "homemenu",
+   "name": "Home one by one",
+   "option": "INDIVIDUAL_AXIS_HOMING_MENU",
+   "codes": [
+    "G28"
+   ],
+   "verdict": "gcode",
+   "explanation": "Display menu. G28 X / Y / Z.",
+   "risk": "none",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "sort",
+   "name": "Sorted file list",
+   "option": "SDCARD_SORT_ALPHA",
+   "codes": [
+    "M34"
+   ],
+   "verdict": "gcode",
+   "explanation": "The screen can sort the list itself.",
+   "risk": "none",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "endstopabort",
+   "name": "Stop at the switch",
+   "option": "SD_ABORT_ON_ENDSTOP_HIT",
+   "codes": [
+    "M540"
+   ],
+   "verdict": "no",
+   "explanation": "Only for prints from the board card.",
+   "risk": "Low",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "name",
+   "name": "Printer name",
+   "option": "CONFIGURABLE_MACHINE_NAME",
+   "codes": [
+    "M550"
+   ],
+   "verdict": "gcode",
+   "explanation": "Name can be shown by the screen from its own settings.",
+   "risk": "none",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "lang",
+   "name": "Language",
+   "option": "LCD_LANGUAGE_2..5",
+   "codes": [
+    "M414"
+   ],
+   "verdict": "gcode",
+   "explanation": "The screen has its own languages.",
+   "risk": "none",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "lcdset",
+   "name": "Brightness, contrast",
+   "option": "LCD settings",
+   "codes": [
+    "M250",
+    "M255",
+    "M256"
+   ],
+   "verdict": "gcode",
+   "explanation": "No display on Marlin. Brightness, dimming and standby are screen settings.",
+   "risk": "none",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "sensorless",
+   "name": "Homing without switch",
+   "option": "SENSORLESS_HOMING",
+   "codes": [
+    "M914"
+   ],
+   "verdict": "no",
+   "explanation": "Real switches are mounted. The motor chips could do it.",
+   "risk": "High: other wiring and tuning.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "mstep",
+   "name": "Microsteps",
+   "option": "M350 needs other drivers",
+   "codes": [
+    "M350",
+    "M351"
+   ],
+   "verdict": "no",
+   "explanation": "Fixed at 16 in the firmware (with interpolation).",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "oneclick",
+   "name": "Print newest file",
+   "option": "ONE_CLICK_PRINT",
+   "codes": [],
+   "verdict": "no",
+   "explanation": "Only for the board card and Marlin's display.",
+   "risk": "",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "games",
+   "name": "Games",
+   "option": "GAMES_EASTER_EGG",
+   "codes": [],
+   "verdict": "impossible",
+   "explanation": "Only on Marlin's own display.",
+   "risk": "",
+   "who": "daily",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "baud",
+   "name": "Cable speed",
+   "option": "BAUD_RATE_GCODE",
+   "codes": [
+    "M575"
+   ],
+   "verdict": "no",
+   "explanation": "Changes the speed of the cable. Screen and Pi would lose contact.",
+   "risk": "High",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "homingextra",
+   "name": "Probe in air",
+   "option": "BD_SENSOR, probe temperature and others",
+   "codes": [
+    "M102",
+    "M951",
+    "M672",
+    "M993",
+    "M994",
+    "M995",
+    "M871"
+   ],
+   "verdict": "hardware",
+   "explanation": "Other sensors or displays.",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "units",
+   "name": "Inches, Fahrenheit",
+   "option": "INCH_MODE_SUPPORT, TEMPERATURE_UNITS_SUPPORT",
+   "codes": [
+    "G20",
+    "M149"
+   ],
+   "verdict": "gcode",
+   "explanation": "The screen can show Fahrenheit by its own sum.",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "geom",
+   "name": "Workshop codes",
+   "option": "CNC_WORKSPACE_PLANES, CNC_COORDINATE_SYSTEMS, BEZIER, G38",
+   "codes": [
+    "G5",
+    "G6",
+    "G17",
+    "G18",
+    "G19",
+    "G53",
+    "G54",
+    "G55",
+    "G56",
+    "G57",
+    "G58",
+    "G59",
+    "G80",
+    "G38"
+   ],
+   "verdict": "no",
+   "explanation": "For milling or special slicers.",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "otherkin",
+   "name": "Other printer types",
+   "option": "DELTA, SCARA, POLARGRAPH, Z_MULTI, CALIBRATION_GCODE",
+   "codes": [
+    "G31",
+    "G32",
+    "G33",
+    "G34",
+    "G425",
+    "M422",
+    "M360",
+    "M361",
+    "M362",
+    "M363",
+    "M364",
+    "M665",
+    "M666"
+   ],
+   "verdict": "hardware",
+   "explanation": "Other machines, or more than one Z motor.",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "hwmisc",
+   "name": "Other hardware",
+   "option": "I2C, camera, solenoid, servo, digipot, filament width, motor current pins",
+   "codes": [
+    "M860",
+    "M861",
+    "M862",
+    "M863",
+    "M864",
+    "M865",
+    "M866",
+    "M867",
+    "M868",
+    "M869",
+    "M240",
+    "M260",
+    "M261",
+    "M265",
+    "M281",
+    "M282",
+    "M380",
+    "M381",
+    "M404",
+    "M405",
+    "M406",
+    "M407",
+    "M907",
+    "M908",
+    "M909",
+    "M910",
+    "M126",
+    "M127",
+    "M128",
+    "M129",
+    "M485",
+    "M552",
+    "M553",
+    "M554",
+    "M587",
+    "M7219",
+    "M305",
+    "M309",
+    "M3426",
+    "M930",
+    "M936",
+    "M960",
+    "M7422",
+    "M1002",
+    "M1003"
+   ],
+   "verdict": "hardware",
+   "explanation": "Hardware this printer does not have (or makers' own codes).",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "direct",
+   "name": "Switch one pin",
+   "option": "DIRECT_PIN_CONTROL",
+   "codes": [
+    "M42",
+    "M226"
+   ],
+   "verdict": "no",
+   "explanation": "M42 can switch any output.",
+   "risk": "High: can switch heaters on.",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "babye",
+   "name": "Tiny filament steps",
+   "option": "EP_BABYSTEPPING",
+   "codes": [
+    "M293",
+    "M294"
+   ],
+   "verdict": "no",
+   "explanation": "Tiny filament steps while printing.",
+   "risk": "Low",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "identify",
+   "name": "Right printer check",
+   "option": "EXPECTED_PRINTER_CHECK",
+   "codes": [
+    "M16"
+   ],
+   "verdict": "no",
+   "explanation": "A file can refuse another printer. No menu item.",
+   "risk": "Low",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  },
+  {
+   "id": "misc",
+   "name": "For developers",
+   "option": "M100, MARLIN_DEV_MODE, REALTIME_REPORTING, others",
+   "codes": [
+    "G800",
+    "M800",
+    "M100",
+    "M72",
+    "M79",
+    "M202",
+    "M194",
+    "M224",
+    "M225",
+    "M2900"
+   ],
+   "verdict": "no",
+   "explanation": "For developers, makers' own displays, or without function.",
+   "risk": "",
+   "who": "helper",
+   "condition": "",
+   "flash_bytes": null,
+   "ram_bytes": null,
+   "cost_note": ""
+  }
+ ],
+ "marlin_menu_check": [
+  {
+   "menu": "Main",
+   "item": "Print from media, start, no media",
+   "covered_by": "card_list card_print"
+  },
+  {
+   "menu": "Main",
+   "item": "Media attach / release",
+   "covered_by": "card_mount"
+  },
+  {
+   "menu": "Main",
+   "item": "Pause, Resume, Stop print",
+   "covered_by": "pause stop"
+  },
+  {
+   "menu": "Main",
+   "item": "End repeat loops",
+   "covered_by": "end_loops"
+  },
+  {
+   "menu": "Main",
+   "item": "Cancel object",
+   "covered_by": "cancel_object"
+  },
+  {
+   "menu": "Main",
+   "item": "Host start print",
+   "covered_by": "- (OctoPrint starts prints itself)"
+  },
+  {
+   "menu": "Main",
+   "item": "Change filament, load, unload, purge, continue",
+   "covered_by": "fil_change fil_load fil_unload"
+  },
+  {
+   "menu": "Tune",
+   "item": "Speed, Flow",
+   "covered_by": "speed_pct flow_pct"
+  },
+  {
+   "menu": "Tune",
+   "item": "Nozzle, Bed, Fan",
+   "covered_by": "nozzle_temp bed_temp part_fan"
+  },
+  {
+   "menu": "Tune",
+   "item": "Advance K",
+   "covered_by": "advance_k"
+  },
+  {
+   "menu": "Tune",
+   "item": "Babystep probe Z",
+   "covered_by": "babystep"
+  },
+  {
+   "menu": "Motion",
+   "item": "Soft endstops",
+   "covered_by": "soft_limits"
+  },
+  {
+   "menu": "Motion",
+   "item": "Move X, Y, Z, E with step sizes",
+   "covered_by": "move_axis extrude"
+  },
+  {
+   "menu": "Motion",
+   "item": "Auto home, home X / Y / Z",
+   "covered_by": "home_all home_axis"
+  },
+  {
+   "menu": "Motion",
+   "item": "Bed tramming (corners)",
+   "covered_by": "screws_paper screws_probe NC:tramm_lcd NC:g35"
+  },
+  {
+   "menu": "Motion",
+   "item": "Resonance test X / Y / Z, stop, frequency timeline",
+   "covered_by": "resonance_test resonance_stop"
+  },
+  {
+   "menu": "Motion",
+   "item": "Disable steppers",
+   "covered_by": "motors_off"
+  },
+  {
+   "menu": "Temperature",
+   "item": "Preheat (all, nozzle, bed), custom",
+   "covered_by": "preheat"
+  },
+  {
+   "menu": "Temperature",
+   "item": "Cooldown",
+   "covered_by": "cooldown"
+  },
+  {
+   "menu": "Configuration",
+   "item": "Preheat settings",
+   "covered_by": "preheat_edit"
+  },
+  {
+   "menu": "Configuration",
+   "item": "BLTouch reset, self test, deploy, stow, SW mode",
+   "covered_by": "bltouch_cmds"
+  },
+  {
+   "menu": "Configuration",
+   "item": "Hotend idle: timeout, trigger, nozzle, bed, off",
+   "covered_by": "idle_time idle_temps"
+  },
+  {
+   "menu": "Configuration",
+   "item": "Retract: length, speed, Z hop, recover",
+   "covered_by": "fw_retract fw_recover"
+  },
+  {
+   "menu": "Configuration",
+   "item": "Sound",
+   "covered_by": "NC:sound"
+  },
+  {
+   "menu": "Configuration",
+   "item": "Store, load, restore defaults",
+   "covered_by": "save load factory"
+  },
+  {
+   "menu": "Advanced",
+   "item": "Set home offsets",
+   "covered_by": "home_offset home_offset_here"
+  },
+  {
+   "menu": "Advanced",
+   "item": "Max speed, min speed",
+   "covered_by": "max_speed min_speeds"
+  },
+  {
+   "menu": "Advanced",
+   "item": "Acceleration (print, retract, travel, max)",
+   "covered_by": "accel_print accel_travel accel_retract max_accel"
+  },
+  {
+   "menu": "Advanced",
+   "item": "Input shaping (frequency, damping)",
+   "covered_by": "shaper_x shaper_y shaper_damp"
+  },
+  {
+   "menu": "Advanced",
+   "item": "Junction deviation",
+   "covered_by": "junction_dev"
+  },
+  {
+   "menu": "Advanced",
+   "item": "Steps per mm",
+   "covered_by": "steps"
+  },
+  {
+   "menu": "Advanced",
+   "item": "TMC: driver current",
+   "covered_by": "motor_current"
+  },
+  {
+   "menu": "Advanced",
+   "item": "TMC: stepping mode",
+   "covered_by": "stealthchop"
+  },
+  {
+   "menu": "Advanced",
+   "item": "TMC: hybrid threshold, homing threshold, homing current",
+   "covered_by": "NC:m913 NC:sensorless NC:m920"
+  },
+  {
+   "menu": "Advanced",
+   "item": "Autotemp: min, max, factor",
+   "covered_by": "autotemp"
+  },
+  {
+   "menu": "Advanced",
+   "item": "PID edit and autotune (nozzle, bed)",
+   "covered_by": "pid_nozzle pid_bed pid_tune_nozzle pid_tune_bed"
+  },
+  {
+   "menu": "Advanced",
+   "item": "Advance K, volumetric, filament diameter",
+   "covered_by": "advance_k volumetric fil_diameter"
+  },
+  {
+   "menu": "Advanced",
+   "item": "Filament load / unload length",
+   "covered_by": "fil_load_len fil_unload_len"
+  },
+  {
+   "menu": "Advanced",
+   "item": "Initialize EEPROM",
+   "covered_by": "factory save"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "Bed leveling on/off, fade height",
+   "covered_by": "mesh_on fade_height"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "UBL step by step, wizard",
+   "covered_by": "mesh_measure mesh_wizard"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "UBL mesh editor, fine tune, manual fill",
+   "covered_by": "mesh_point mesh_goto NC:meshlcd"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "UBL storage: slot, load, save",
+   "covered_by": "mesh_slot"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "UBL output map (host, CSV, backup)",
+   "covered_by": "mesh_view"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "UBL build (preset, custom, cold), continue",
+   "covered_by": "mesh_measure mesh_continue mesh_edges"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "UBL fill in, smart fill",
+   "covered_by": "mesh_fill"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "UBL invalidate all / closest",
+   "covered_by": "mesh_delete"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "UBL validate (G26)",
+   "covered_by": "mesh_test"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "UBL height adjust",
+   "covered_by": "mesh_shift mesh_center"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "UBL 3 point / grid tilt",
+   "covered_by": "mesh_tilt"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "Manual deploy / stow",
+   "covered_by": "probe_out probe_in"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "Probe offset X, Y, Z",
+   "covered_by": "probe_xy probe_z"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "Probe offset wizard",
+   "covered_by": "probe_wizard"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "M48 test",
+   "covered_by": "probe_test"
+  },
+  {
+   "menu": "Probe and level",
+   "item": "X twist wizard",
+   "covered_by": "NC:m423"
+  },
+  {
+   "menu": "Info",
+   "item": "Printer, board, thermistors",
+   "covered_by": "about"
+  },
+  {
+   "menu": "Info",
+   "item": "Statistics",
+   "covered_by": "stats"
+  },
+  {
+   "menu": "Not active",
+   "item": "Backlash, LED, power monitor, password, language, games, job recovery, one-click print, case light, runout",
+   "covered_by": "NC:m425 NC:leds NC:power NC:pass NC:lang NC:games NC:plr NC:oneclick NC:ledlight NC:runout"
+  },
+  {
+   "menu": "Not active",
+   "item": "Case fan (M710), own commands",
+   "covered_by": "NC:m710 macro_run macro_edit"
+  }
+ ],
+ "recommended_together": {
+  "flash_bytes": 2076,
+  "ram_bytes": 20
+ },
+ "all_optional_together": {
+  "flash_bytes": 7732,
+  "ram_bytes": 160
+ }
+}

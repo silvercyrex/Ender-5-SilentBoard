@@ -1,6 +1,10 @@
 #include "WiFiPort.h"
 #include "includes.h"
 #include "WiFiLink.h"
+#include "PiLink.h"
+#include "TurnOff.h"
+#include "ui_prefs.h"
+#include "ui_printer.h"
 
 #define WIFI_UART SERIAL_PORT_3
 
@@ -40,9 +44,12 @@ void wifiPortLoop(void)
   if (!started)
   {
     wifiLinkInit(&linkIo);
+    piLinkStart(uiPrefs.lastFile != 0);  // it has shown files of the Pi before
     started = true;
   }
 
-  wifiLinkSetBusy(isPrintingFromTFT());  // also while paused
+  wifiLinkSetBusy(uiPrinterInUse());  // an own print, also while paused, or a job of the screen
   wifiLinkTick();
+  piLinkTick();
+  turnOffLoop();
 }

@@ -155,7 +155,7 @@
     "support_multi_bed_types": "0",
     "scan_first_layer": "0",
     "single_extruder_multi_material": "1",
-    "thumbnails": "",
+    "thumbnails": "176x176/QOI, 300x300/PNG",
     "default_print_profile": "0.20mm Standard - Ender 5 Touch",
     "default_filament_profile": [
         "PLA - Ender 5 Touch"

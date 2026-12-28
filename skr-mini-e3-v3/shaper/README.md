@@ -8,7 +8,7 @@ There are two ways to use it. Both need the same sensor.
 
 | | Who starts it | What it does |
 | --- | --- | --- |
-| **Automatic** | The daily user | *Full calibration* from the menu of the touch screen: measures both axes and saves the values, about 7 minutes. *Quick check*: a tick in the slicer, before a print, 2 to 3 minutes. OctoPrint's plugin does the work (`../pi`), with `listener.py` from this folder |
+| **Automatic** | The helper, on the touch screen (*More > For the helper > Vibration test*). The quick check: everybody | *Full calibration*: measures both axes and saves the values, about 7 minutes. *Quick check*: a tick in the slicer, before a print, 2 to 3 minutes. OctoPrint's plugin does the work (`../pi`), with `listener.py` from this folder |
 | **Command line** | The person who sets the printer up | `measure_shaping.py`: tests the sensor, shows every step, makes a chart and keeps the raw data. For the first time, and when something is unclear |
 
 Steps 1 to 4 are for the person who sets the printer up, once. A new full calibration is needed after mechanical
@@ -185,9 +185,9 @@ and always as the last step. The quick check compares with that one.
 
 ## Automatic: screen and slicer
 
-**Full calibration**, from the menu of the touch screen. Nothing prints, the heaters are off, the bed is empty. It uses the
+**Full calibration**, on the touch screen: *More > For the helper > Vibration test*. Nothing prints, the heaters are off, the bed is empty. It uses the
 same sweep, the same calculation and the same limits as the command line tool. Both axes good: the values are set and
-saved, and the curves are stored for later checks. Otherwise nothing changes and the screen says why. If it does not work, use
+saved, and the curves are stored for later checks, also as 40 heights from 15 to 120 Hz that a screen can draw. Otherwise nothing changes and the screen says why. If it does not work, use
 the command line tool: it shows more.
 
 **Quick check**, a tick in the slicer. After heating up, the head shakes for about 17 seconds per axis, only around the known

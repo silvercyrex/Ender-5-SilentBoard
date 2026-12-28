@@ -1,10 +1,13 @@
-// Tests for WiFiLink.c, TurnOff.c and Vibration.c: no screen, no hardware
+// Tests for WiFiLink.c, PiLink.c, TurnOff.c, Vibration.c and qr.c: no screen, no hardware
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "TurnOff.h"
 #include "Vibration.h"
 #include "WiFiLink.h"
+#include "PiLink.h"
+#include "Pictures.h"
+#include "qr.h"
 
 static uint32_t now = 0;
 static char sent[1 << 16];
@@ -292,6 +295,10 @@ static void testTurnOff(void)
   contact(); cold(); turnOffStart(&in, off); CHECK(go(8000) == TURN_OFF_WAITING && count("POWEROFF") == 3); CHECK(go(30000) == TURN_OFF_DONE);
   fresh(); run(1000); cold(); turnOffStart(&in, off); CHECK(go(8000) == TURN_OFF_WAITING);
 
+  // a fault: only the Pi gets its time
+  contact(); cold(); in.tempKnown = false; in.fault = true; turnOffStart(&in, off); CHECK(go(1) == TURN_OFF_ASKING && was("POWEROFF") && offCount == 0); say("STATE BYE"); CHECK(go(29990) == TURN_OFF_WAITING && go(20) == TURN_OFF_DONE && offCount == 0);
+  contact(); cold(); in.nozzle = 210; turnOffStart(&in, off); go(5000); in.fault = true; CHECK(go(1) == TURN_OFF_ASKING);  // it comes while the nozzle cools down
+  contact(); cold(); in.printing = in.fault = true; CHECK(turnOffStart(&in, off) == TURN_OFF_REFUSED);
   // no temperature: a long wait, never "switch off" early
   contact(); cold(); in.tempKnown = false; turnOffStart(&in, off); CHECK(go(20010) == TURN_OFF_BLIND);
   CHECK(go(TURN_OFF_BLIND_MS - 100) == TURN_OFF_BLIND && count("POWEROFF") == 0); CHECK(go(200) == TURN_OFF_ASKING);
@@ -411,9 +418,258 @@ static void testVibrationRules(void)
   vibrationClose(); contact(); vin.printing = false; vibrationOpen(freeIt); vib(1); say("SHAPE SHAKING Y 60 0 0 -"); CHECK(vib(1) == VIBRATION_RUNNING); vibrationClose(); CHECK(was("SHAPE STOP"));
 }
 
+//
+// PiLink.c: files, pictures, the running print
+//
+
+static struct { int begins, ends, last; bool good, refuse, later; uint32_t id; uint16_t w, h; uint8_t data[14000]; int got; } got;
+bool picBegin(uint32_t id, char size, uint16_t w, uint16_t h, uint32_t bytes, uint32_t crc) { (void) size; (void) bytes; (void) crc; got.begins++; got.id = id; got.w = w; got.h = h; got.got = 0; got.last = -1; return !got.refuse; }
+bool picData(uint32_t id, uint16_t part, const uint8_t * d, uint8_t n)
+{
+  (void) id;
+  if (got.later) { got.later = false; return false; }
+  CHECK(part == got.last + 1 && part * 60 == got.got); got.last = part;
+  memcpy(got.data + got.got, d, n); got.got += n;
+  return true;
+}
+void picEnd(uint32_t id, bool good) { (void) id; got.ends++; got.good = good; }
+
+static void piRun(uint32_t ms) { while (ms--) { now++; wifiLinkTick(); piLinkTick(); } }
+static int answerLive = 0;  // piRun2() answers every question LIVE with this line
+static const char * liveLine = "LIVE 31405 1 READY 7F3A - 0 -";
+static void piRun2(uint32_t ms)
+{
+  while (ms--)
+  {
+    int n = count("@W LIVE*");
+    piRun(1);
+    if (count("@W LIVE*") > n && answerLive) say(liveLine);
+  }
+}
+static void piFresh(bool before) { fresh(); piLive = (PI_LIVE) {PI_STARTING, WIFI_NEVER, -1, 0, 0, 0, 0, -1}; piLinkStart(before); answerLive = 0; liveLine = "LIVE 31405 1 READY 7F3A - 0 -"; memset(&got, 0, sizeof got); piWantFiles(0, 0); piWantFile(0); piWantPicture(0, 'S'); }
+static void piContact(void) { piFresh(false); piRun(1); say("HELLO 1 PI"); say("STATE OK"); piRun(1); answerLive = 1; say(liveLine); piRun2(10); sent[0] = 0; }
+
+static void testLive(void)
+{
+  piFresh(false); piRun(1);
+  CHECK(piLive.state == PI_STARTING && piLive.wifi == WIFI_NEVER && piLive.clock == -1 && !was("LIVE"));
+  say("HELLO 1 PI"); piRun(1); CHECK(was("LIVE") && count("LIVE") == 1);
+  say("LIVE 31405 1 PRINTING 7F3A 1A2B3C4D 42 95");
+  CHECK(piLive.state == PI_PRINTING && piLive.wifi == WIFI_NEVER && piLive.clock == 845 && piLive.weekday == 3 && piLive.rev == 0x7F3A && piLive.job == 0x1A2B3C4D && piLive.percent == 42 && piLive.minutes == 95);
+  piRun(1); CHECK(piLive.wifi == WIFI_GOOD);
+  piRun(4000); CHECK(count("LIVE") == 1); piRun(1100); CHECK(count("LIVE") == 2);
+
+  // every word, and one that nobody knows
+  static const char * const words[] = {"STARTING", "OFF", "KEY", "NOPRINTER", "HELD", "READY", "PRINTING", "PAUSED", "ENDING", "NEWWORD"};
+  for (int i = 0; i < 10; i++) { char s[100]; sprintf(s, "LIVE - 0 %s - - 0 -", words[i]); say(s); piRun(1); CHECK(piLive.state == (i < 9 ? (PI_STATE) i : PI_OFF) && piLive.job == 0 && piLive.minutes == -1 && piLive.wifi == (i ? WIFI_LOST : WIFI_NEVER)); }  // no alarm while it starts
+  CHECK(piLive.clock == 845);  // it has forgotten the time, we have not
+
+  // what is wrong changes nothing
+  say("LIVE 31405 1 READY 7F3A 1A2B3C4D 42 95"); PI_LIVE before = piLive;
+  static const char * const bad[] = {"LIVE", "LIVE 01405 1 READY 7F3A - 0 -", "LIVE 81405 1 READY 7F3A - 0 -", "LIVE 32405 1 READY 7F3A - 0 -", "LIVE 31460 1 READY 7F3A - 0 -", "LIVE 1405 1 READY 7F3A - 0 -", "LIVE 31405 2 READY 7F3A - 0 -",
+    "LIVE 31405 1 READY 7f3a - 0 -", "LIVE 31405 1 READY 7F3 - 0 -", "LIVE 31405 1 READY 7F3A 1A2B3C4 0 -", "LIVE 31405 1 READY 7F3A - 101 -", "LIVE 31405 1 READY 7F3A - 0 10000", "LIVE 31405 1 READY 7F3A - 0", "LIVE 31405 1 READY 7F3A - 0 - -", "LIVE 31405 1 READY 7F3A 1A2B3C4G 0 -"};
+  for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) { say(bad[i]); CHECK(memcmp(&before, &piLive, sizeof before) == 0); }
+
+  // the longest one
+  say("LIVE 72359 1 NOPRINTER FFFF FFFFFFFF 100 9999"); CHECK(piLive.clock == 1439 && piLive.weekday == 7 && piLive.minutes == 9999);
+
+  // the clock goes on, over midnight, from Sunday to Monday. Also without the Pi
+  piRun(59000); CHECK(piLive.clock == 1439); piRun(2000); CHECK(piLive.clock == 0 && piLive.weekday == 1);
+  piRun(60 * 60000); CHECK(piLive.clock == 60 && piLive.weekday == 1);
+
+  // silence: one lost line is no alarm, three are. Then it is searched for, also much later
+  piContact(); answerLive = 0; piRun(5000 + 2 * WIFI_ANSWER_MS); CHECK(piLive.state == PI_READY); piRun(WIFI_ANSWER_MS + 5000); CHECK(piLive.state == PI_STARTING || piLive.state == PI_SILENT);
+  piRun(WIFI_STARTUP_MS); CHECK(piLive.state == PI_SILENT && piLive.wifi == WIFI_LOST && wifiLinkContact() == WIFI_CONTACT_SILENT);
+  sent[0] = 0; piRun(60000); CHECK(count("HELLO") >= 10 && count("LIVE") == 0);
+  say("HELLO 1 PI"); piRun(2); CHECK(was("LIVE")); say("LIVE - 1 READY - - 0 -"); piRun(1); CHECK(piLive.state == PI_READY && piLive.wifi == WIFI_GOOD);
+
+  // no Pi at all: no mark in a printer that never had Wi-Fi, a crossed one in a printer that had it, but not while the Pi may still start
+  for (int had = 0; had < 2; had++) { piFresh(had); piRun(100000); CHECK(piLive.wifi == WIFI_NEVER && piLive.state == PI_STARTING); piRun(WIFI_STARTUP_MS); CHECK(piLive.wifi == (had ? WIFI_LOST : WIFI_NEVER) && piLive.state == PI_SILENT); }
+
+  // an old program: it answers everything else. It is asked again once in a minute
+  piFresh(false); piRun(1); say("HELLO 1 PI"); piRun(50); say("STATE OK"); piRun(2 * WIFI_ANSWER_MS + 100); CHECK(piLive.state == PI_OLD && piLive.wifi == WIFI_GOOD && count("LIVE") == 2);
+  piWantFiles(0, 3); piRun(50000); CHECK(count("LIVE") == 2 && count("LIST") == 0 && !piStart(1) && !piDelete(1)); piRun(15000); CHECK(count("LIVE") == 3); say(liveLine); piRun(5); CHECK(piLive.state == PI_READY && was("LIST 0 3"));
+
+  // while the screen prints it asks less
+  piContact(); wifiLinkSetBusy(true); piRun2(60000); CHECK(count("LIVE") >= 2 && count("LIVE") <= 3); wifiLinkSetBusy(false);
+  // forgotten Wi-Fi: no mark
+  piContact(); CHECK(wifiLinkForget()); say("STATE IDLE"); liveLine = "LIVE - 0 READY 7F3A - 0 -"; piRun2(6000); CHECK(piLive.wifi == WIFI_NEVER);
+  // after BYE nothing is asked
+  piContact(); wifiLinkPowerOff(); say("STATE BYE"); sent[0] = 0; piRun(30000); CHECK(count("LIVE") == 0 && piLive.state != PI_READY);
+}
+
+static void files3(void) { say("FILE 0 11111111 130 PLA 506C616E7420706F74"); say("FILE 1 22222222 0 - 486F6F6B"); say("FILE 2 33333333 9999 PETG 5374616E64"); }
+
+static void testFiles(void)
+{
+  piContact(); piWantFiles(0, 3); CHECK(!piFilesReady); piRun(2); CHECK(was("LIST 0 3")); files3(); CHECK(!piFilesReady); say("LIST 0 3 12 7F3A");
+  CHECK(piFilesReady && piFilesTotal == 12 && piFiles[0].id == 0x11111111 && piFiles[0].minutes == 130 && !strcmp(piFiles[0].name, "Plant pot") && !strcmp(piFiles[0].material, "PLA") && !piFiles[1].material[0] && piFiles[2].minutes == 9999 && piFiles[3].id == 0);
+  sent[0] = 0; piWantFiles(0, 3); piRun2(30000); CHECK(count("LIST") == 0 && piFilesReady);  // nothing has changed
+  liveLine = "LIVE 31405 1 READY 7F3B - 0 -"; piRun2(5100); CHECK(count("LIST") == 1 && piFilesReady);  // a new file. The old ones stay on the page meanwhile
+  say("FILE 0 44444444 1 PLA 41"); say("LIST 0 1 1 7F3B"); CHECK(piFilesReady && piFilesTotal == 1 && piFiles[0].id == 0x44444444 && piFiles[1].id == 0);
+
+  // turned to another page before the answer: the late one does not count
+  sent[0] = 0; piWantFiles(3, 3); piRun(1); piWantFiles(6, 3); piRun(1); CHECK(was("LIST 3 3") && was("LIST 6 3")); files3(); say("LIST 3 3 12 7F3B"); CHECK(!piFilesReady);
+  say("FILE 0 55555555 1 PLA 42"); say("LIST 6 1 7 7F3B"); CHECK(piFilesReady && piFiles[0].id == 0x55555555 && piFilesTotal == 7);
+
+  // a lost line: asked again. Three times, then a rest
+  sent[0] = 0; piWantFiles(0, 3); piRun(1); say("FILE 0 11111111 130 PLA 41"); say("FILE 2 33333333 1 PLA 43"); say("LIST 0 3 3 7F3B"); CHECK(!piFilesReady); piRun2(2600); CHECK(count("LIST") == 2); files3(); say("LIST 0 3 3 7F3B"); CHECK(piFilesReady);
+  sent[0] = 0; piWantFiles(1, 3); piRun2(7600); CHECK(count("LIST") == 3); piRun2(4500); CHECK(count("LIST") == 3); piRun2(1000); CHECK(count("LIST") == 4);
+  // none, and not known yet
+  say("LIST 1 0 0 7F3B"); CHECK(piFilesReady && piFilesTotal == 0);
+  liveLine = "LIVE - 1 READY - - 0 -"; piContact(); liveLine = "LIVE - 1 READY - - 0 -"; piRun2(5100); piWantFiles(0, 3); piRun(2); say("LIST 0 0 - -"); CHECK(!piFilesReady && piFilesTotal == -1);
+  sent[0] = 0; piRun2(20000); CHECK(count("LIST") == 0); liveLine = "LIVE - 1 READY 0001 - 0 -"; piRun2(5100); CHECK(count("LIST") == 1);
+  piWantFiles(0, 0);
+
+  // bad lines
+  piContact(); piWantFiles(0, 1); piRun(1);
+  static const char * const bad[] = {"FILE 4 11111111 1 PLA 41", "FILE 0 11111111 10000 PLA 41", "FILE 0 1111111 1 PLA 41", "FILE 0 11111111 1 pla 41", "FILE 0 11111111 1 PLASTIC 41", "FILE 0 11111111 1 PLA 4", "FILE 0 11111111 1 PLA 1F", "FILE 0 11111111 1 PLA 4142434445464748494A4B4C4D4E4F505152535455565758595A41424344454647", "FILE 0 00000000 1 PLA 41", "FILE 0 11111111 1 PLA 4x", "FILE 0 11111111 1 PLA"};
+  for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) { say(bad[i]); say("LIST 0 1 1 7F3A"); CHECK(!piFilesReady); }
+  char longest[120] = "FILE 3 FFFFFFFF 9999 ABCDEF "; for (int i = 0; i < 30; i++) strcat(longest, "7E"); char l[140]; line(l, longest); CHECK(strlen(l) == 95);
+
+  // one file, for the running print
+  piWantFile(0x1A2B3C4D); piRun(1); CHECK(was("FILE 1A2B3C4D")); say("FILE 0 11111111 1 PLA 41"); CHECK(!piFilesReady); say("FILE 0 1A2B3C4D 60 PLA 506F74"); CHECK(piFilesReady && !strcmp(piFiles[0].name, "Pot") && piFiles[0].id == 0x1A2B3C4D);
+  sent[0] = 0; piRun2(20000); CHECK(count("FILE") == 0); piWantFile(0x99999999); piRun(1); say("FILE 0 99999999 0 - -"); CHECK(!piFilesReady); piRun2(20000); CHECK(count("FILE") == 1);
+  piWantFiles(0, 1); piRun(1); CHECK(was("LIST 0 1"));  // the list is asked again after that
+}
+
+static uint8_t picture[14000]; static int pictureSize;
+static void giveBlock(int from, int lose)
+{ // what the Pi answers to GET. lose: a bit for each line that gets lost
+  static const char abc[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  for (int k = 0; k < 4 && from < pictureSize; k++, from += 60)
+  {
+    char s[120]; int n = pictureSize - from < 60 ? pictureSize - from : 60, at = sprintf(s, "PIX %d ", from);
+    for (int i = 0; i < n; i += 3)
+    {
+      const uint8_t * d = picture + from + i; unsigned v = d[0] << 16 | (i + 1 < n ? d[1] << 8 : 0) | (i + 2 < n ? d[2] : 0);
+      s[at++] = abc[v >> 18]; s[at++] = abc[v >> 12 & 63]; s[at++] = i + 1 < n ? abc[v >> 6 & 63] : '='; s[at++] = i + 2 < n ? abc[v & 63] : '=';
+    }
+    s[at] = 0; char l[140]; line(l, s); CHECK(strlen(l) <= WIFI_MAX_LINE_RX);
+    if (!(lose >> k & 1)) say(s);
+  }
+}
+
+static int askedFor(void) { const char * p = sent, * last = NULL; while ((p = strstr(p, "@W GET "))) { last = p; p++; } return last ? atoi(last + 18) : -1; }
+
+static void giveAll(int loseEvery)
+{
+  for (int i = 0; i < 60000 && !got.ends; i++)
+  {
+    int n = count("@W GET "); piRun2(1);
+    if (count("@W GET ") > n) giveBlock(askedFor(), loseEvery && rand() % loseEvery == 0 ? rand() % 16 : 0);
+  }
+}
+
+static char readyLine[60];
+static void beginPicture(int bytes, char size)
+{
+  piContact(); pictureSize = bytes; for (int i = 0; i < bytes; i++) picture[i] = rand(); picture[0] = 1; picture[1] = 100; picture[2] = 90; picture[3] = 15;
+  unsigned crc = 0xFFFF; for (int i = 0; i < bytes; i++) { crc ^= picture[i] << 8; for (int k = 0; k < 8; k++) crc = (crc & 0x8000 ? crc << 1 ^ 0x1021 : crc << 1) & 0xFFFF; }
+  char s[60]; piWantPicture(0xAABBCCDD, size); piRun(1); sprintf(s, "PIC AABBCCDD %c", size); CHECK(was(s)); sprintf(s, "PIC AABBCCDD %c READY %d %04X", size, bytes, crc); say(s); strcpy(readyLine, s);
+}
+
+static void testPictures(void)
+{
+  static const int sizes[] = {8, 59, 60, 61, 240, 241, 480, 1500, 13249};
+  for (unsigned i = 0; i < sizeof sizes / sizeof *sizes; i++)
+  {
+    beginPicture(sizes[i], 'S'); giveAll(0);
+    CHECK(got.begins == 1 && got.ends == 1 && got.good && got.got == sizes[i] && !memcmp(got.data, picture, sizes[i]) && got.w == 100 && got.h == 90 && count("@W GET ") == (sizes[i] + 239) / 240);
+    sent[0] = 0; piRun2(3000); CHECK(!count("PIC") && !count("GET"));
+  }
+  for (int i = 0; i < 20; i++) { beginPicture(13249, 'L'); giveAll(5); CHECK(got.ends == 1 && got.good && !memcmp(got.data, picture, 13249)); }  // lines get lost
+  // twice the same lines
+  beginPicture(300, 'S'); piRun(1); giveBlock(0, 0); giveBlock(0, 0); piRun(1); giveBlock(240, 0); giveBlock(240, 0); CHECK(got.good && got.got == 300);
+  // the flash is not ready for the first one: it comes again
+  beginPicture(300, 'S'); got.later = true; piRun(1); giveBlock(0, 14); CHECK(got.got == 0); piRun2(350); CHECK(count("GET") == 2); giveBlock(0, 0); piRun(1); giveBlock(240, 0); CHECK(got.good && got.begins == 1);
+  // no answer: 5 times, then the neutral drawing
+  beginPicture(300, 'S'); piRun2(2000); CHECK(count("GET") == 5 && got.ends == 1 && !got.good);
+  // a wrong sum: all of it again, three times at most
+  for (int bad = 1; bad <= 3; bad++)
+  {
+    beginPicture(300, 'S'); picture[70] ^= 1;
+    for (int i = 0; i < 3 && !got.ends; i++) { if (i == bad) picture[70] ^= 1; if (i) { piRun2(1100); CHECK(was("PIC AABBCCDD S")); say(readyLine); } piRun(1); giveBlock(0, 0); piRun(1); giveBlock(240, 0); piRun(1); sent[0] = 0; }
+    CHECK(got.ends == 1 && got.good == (bad < 3) && got.begins == (bad < 3 ? bad + 1 : 3));
+  }
+  // not wanted
+  beginPicture(300, 'L'); got.refuse = true; piRun(1); giveBlock(0, 0); CHECK(got.ends == 1 && !got.good);
+  // none, gone, being made
+  piContact(); piWantPicture(5, 'S'); piRun(1); say("PIC 00000005 S NONE 0 0"); CHECK(got.ends == 1 && !got.good); piWantPicture(5, 'L'); piRun(1); say("PIC 00000005 S GONE 0 0"); CHECK(got.ends == 1); say("PIC 00000005 L GONE 0 0"); CHECK(got.ends == 2);
+  sent[0] = 0; piWantPicture(6, 'S'); piRun(1); for (int i = 0; i < 40 && got.ends == 2; i++) { say("PIC 00000006 S WAIT 0 0"); piRun2(1001); } CHECK(got.ends == 3 && !got.good && count("PIC 00000006") == 30);
+  // another one is wanted in the middle: what is still coming is not taken for it
+  beginPicture(600, 'S'); piRun(1); giveBlock(0, 0); piRun(1); giveBlock(240, 14); sent[0] = 0; piWantPicture(7, 'L'); piRun2(400); CHECK(!count("PIC")); giveBlock(300, 0); piRun2(400); CHECK(!count("PIC")); piRun2(200); CHECK(was("PIC 00000007 L")); CHECK(got.got == 300 && got.ends == 0);
+  // the Pi goes away
+  beginPicture(600, 'S'); piRun(1); giveBlock(0, 0); answerLive = 0; piRun(30000); CHECK(got.ends == 1 && !got.good);
+  // gone in the middle, and damaged text
+  beginPicture(600, 'S'); piRun(1); giveBlock(0, 0); piRun(1); say("PIC AABBCCDD S GONE 0 0"); CHECK(got.ends == 1 && !got.good);
+  beginPicture(600, 'S'); piRun(1); say("PIX 0 AAAA"); say("PIX 0 !!!!"); say("PIX 14000 AAAA"); say("PIX 0"); CHECK(got.got == 0 && got.ends == 0);
+  // the longest lines from the screen
+  beginPicture(13249, 'L'); giveAll(0); const char * p = sent; while ((p = strstr(p, "@W GET "))) { CHECK(strcspn(p, "\n") + 1 <= 27); p++; }
+}
+
+static int startNumber(void) { const char * p = strstr(sent, "@W START "); return p ? atoi(p + 18) : -1; }
+
+static void testActs(void)
+{
+  static const struct { const char * word; PI_RESULT start, delete; } answers[] = {{"OK", PI_DONE, PI_DONE}, {"GONE", PI_GONE, PI_DONE}, {"BUSY", PI_BUSY, PI_BUSY}, {"NOPRINTER", PI_NOPRINTERLINK, PI_NOPRINTERLINK}, {"NOOCTO", PI_NOOCTO, PI_NOOCTO}, {"FAIL", PI_FAIL, PI_FAIL}, {"SOMETHING", PI_FAIL, PI_FAIL}};
+  char s[80]; int before = -1;
+  for (unsigned i = 0; i < sizeof answers / sizeof *answers; i++)
+  {
+    piContact(); CHECK(piStart(0x1A2B3C4D) && piResult() == PI_WAIT && !piStart(1) && !piDelete(1)); piRun(1); int n = startNumber(); CHECK(n >= 0 && n <= 9999 && n != before); before = n;
+    sprintf(s, "START 1A2B3C4D %d %s", (n + 1) % 10000, answers[i].word); say(s); sprintf(s, "START 1A2B3C4E %d %s", n, answers[i].word); say(s); CHECK(piResult() == PI_WAIT);  // about another press of the button
+    sprintf(s, "START 1A2B3C4D %d %s", n, answers[i].word); say(s); CHECK(piResult() == answers[i].start);
+    CHECK(piDelete(0x1A2B3C4D)); piRun(1); CHECK(was("DELETE 1A2B3C4D")); sprintf(s, "DELETE 1A2B3C4D %s", answers[i].word); say(s); CHECK(piResult() == answers[i].delete);
+  }
+  // the answer is lost: the same number again, three times. Then "no answer", and the next press has another number
+  piContact(); CHECK(piStart(7)); piRun2(1); int n = startNumber(); sprintf(s, "START 00000007 %d", n); piRun2(14000); CHECK(count("START") == 1); piRun2(31500); CHECK(count("START") == 3 && piResult() == PI_NOANSWER);
+  char l[100]; line(l, s); CHECK(count(l) == 3); sent[0] = 0; CHECK(piStart(7)); piRun(1); CHECK(startNumber() != n && startNumber() >= 0);
+  // the Pi dies: not 45 seconds
+  answerLive = 0; piRun(14900); CHECK(piResult() == PI_NOANSWER && !piStart(8));
+  // it waits for the question that is open, a picture goes on afterwards
+  beginPicture(600, 'S'); piRun(1); CHECK(piStart(9)); piRun(1); CHECK(!count("START")); giveBlock(0, 0); piRun(1); CHECK(count("START") == 1 && count("GET") == 1); sprintf(s, "START 00000009 %d OK", startNumber()); say(s); giveAll(0); CHECK(got.good);
+  // the curves
+  if (!PI_CURVES) return;
+  char c[200] = "CURVE X "; for (int i = 0; i < 40; i++) sprintf(c + strlen(c), "%02X", i * 6); line(l, c); CHECK(strlen(l) == 95);
+  piContact(); piWantCurves(); piRun(1); CHECK(was("CURVE X")); say(c); piRun(1); CHECK(was("CURVE Y") && piCurveReady[0] && piCurve[0][39] == 234); say("CURVE Y -"); CHECK(!piCurveReady[1]);
+  sent[0] = 0; piRun2(10000); CHECK(!count("CURVE")); piWantCurves(); piRun2(9000); CHECK(count("CURVE X") == 3 && !count("CURVE Y"));  // the plugin or the Pi does not know it
+  say("CURVE Z -"); say("CURVE XY -"); say("CURVE X 00"); CHECK(piCurveReady[0]);
+}
+
+static void testPiRandom(void)
+{ // nonsense and old answers in any order: nothing may crash, no line may be too long, and it always finds back
+  static const char * const some[] = {"LIVE 31405 1 READY 7F3A - 0 -", "LIVE - 0 HELD - - 0 -", "FILE 0 11111111 130 PLA 41", "FILE 3 11111111 130 PLA 41", "LIST 0 1 5 7F3A", "LIST 0 4 9 7F3B", "LIST 3 0 0 -", "PIC AABBCCDD S READY 13249 FFFF", "PIC AABBCCDD S WAIT 0 0", "PIC AABBCCDD L NONE 0 0", "START 00000007 5 OK",
+    "DELETE 00000007 OK", "CURVE X -", "STATE OK", "STATE IDLE", "HELLO 1 PI", "SHAPE IDLE - 0 0 0 -"};
+  piContact();
+  for (int i = 0; i < 30000; i++)
+  {
+    if (rand() % 3 == 0) say(some[rand() % (sizeof some / sizeof *some)]);
+    if (rand() % 20 == 0) piWantFiles(rand() % 4, rand() % 5);
+    if (rand() % 20 == 0) { piWantPicture(rand() % 3 ? 0xAABBCCDD : 0, rand() % 2 ? 'S' : 'L'); }
+    if (rand() % 40 == 0) piWantFile(rand() % 2 ? 0x11111111 : 0);
+    if (rand() % 40 == 0) piStart(7); if (rand() % 40 == 0) piDelete(7);
+    if (rand() % 100 == 0) piWantCurves();
+    if (rand() % 4 == 0) { char s[100]; pictureSize = 13249; sprintf(s, "PIX %d ", rand() % 5 * 60); for (int k = rand() % 81; k > 0; k--) strcat(s, "A"); got.last = -1; got.got = 0; say(s); }
+    piRun(rand() % 300); got.last = piLive.rev ? got.last : got.last; if (strlen(sent) > 50000) sent[0] = 0;
+  }
+}
+
+static void printQr(void)
+{ // for qr_check.py, which reads it like a phone
+  static const char * const texts[] = {"http://192.168.1.50", "http://10.0.0.7", "http://255.255.255.255", "http://192.168.178.23", "a", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"};
+  uint8_t r[4 * QR_SIZE];
+  for (unsigned i = 0; i < sizeof texts / sizeof *texts; i++)
+  {
+    CHECK(qrMake(texts[i], r)); printf("QR %s\n", texts[i]);
+    for (int y = 0; y < QR_SIZE; y++) { for (int x = 0; x < QR_SIZE; x++) putchar(r[4 * y + x / 8] & 0x80 >> x % 8 ? '1' : '0'); putchar('\n'); }
+  }
+  CHECK(!qrMake("", r) && !qrMake("ABCDEFGHIJKLMNOPQRSTUVWXYZ1", r));
+}
+
 int main(void)
 {
   testExamples(); testStart(); testBadLines(); testLongLines(); testRandom(); testScan(); testJoin(); testPassword(); testBusy(); testTurnOff(); testShapeLine(); testShapeLink(); testVibrationRules();
-  printf("protocol, turn-off and vibration rules: %d checks, %d failed\n", checks, fails);
+  testLive(); testFiles(); testPictures(); testActs(); testPiRandom(); printQr();
+  printf("protocol, files, turn-off and vibration rules: %d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

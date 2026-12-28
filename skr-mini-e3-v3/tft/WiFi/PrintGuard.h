@@ -18,7 +18,6 @@ extern "C" {
 #define WORKING_MS            3000             // the printer works if it moved or was busy in this time
 #define REFUSE_WAIT_MS        3000             // time for the last commands from the Pi after a refused print
 #define PAUSE_MOTOR_SEC       (4 * 3600)       // motors stay on this long during a pause
-#define NORMAL_MOTOR_SEC      120              // same as DEFAULT_STEPPER_TIMEOUT_SEC in Marlin
 
 void printGuardLoop(void);          // called in loopBackEnd()
 void printGuardTempSeen(void);      // called for every temperature report
@@ -30,10 +29,12 @@ bool printGuardPrinterWorks(void);  // "true" if the printer moves or is busy, n
 // Stop
 void printGuardStopBegin(void);
 void printGuardStopEnd(void);
+bool printGuardStops(void);         // "true" while a print is being stopped: no other question now
 void printGuardForceStop(void);     // no answer in time: heaters off and park, without the other side
 void printGuardStopAnswer(bool shaking);  // called for the printer's answer to M496. "true": it was shaking for a vibration check
 void printGuardFreeHead(void);      // after M496: make moves by hand safe again, X and Y motors off
 void printGuardCheckSeen(void);     // called when OctoPrint tells about a vibration check
+void printGuardRemoteStarted(void); // a print from the Pi begins: what was asked about the one before is over
 bool printGuardForeignEnd(void);    // "true": this cancel or end message is not about the running print, ignore it
 
 // Where the running own print has sent the nozzle
@@ -46,6 +47,7 @@ bool printGuardPositionKnown(void); // "true" if the print has set X, Y and Z si
 void printGuardPaused(void);        // remember the temperatures and keep the motors on
 void printGuardOwnTarget(uint8_t index, int16_t temp);  // called for every target temperature the screen sends
 bool printGuardReheat(void);        // heat up again and wait. "true" if the nozzle will be hot enough to extrude
+void printGuardPausedTargets(int16_t * nozzle, int16_t * bed);  // what it will heat to again
 bool printGuardHolds(void);         // "true": send nothing from the file yet, no pause and no resume
 
 // A print from the Pi was announced while the screen is printing: disconnect OctoPrint, then repair what it changed

@@ -1,16 +1,19 @@
 # Wiring the SKR Mini E3 V3.0 in the Ender 5
 
-**Draft: not tried on a real printer yet.**
+> **Not tried on a real printer yet.** Plugs, pins and jumpers come from the makers' drawings. Measure where this guide says so, and
+> stop if something is different.
 
 For the person who builds the printer. Read it to the end before you start.
 
 The order of everything:
 
 1. Steps 1 to 7 of [../pi/README.md](../pi/README.md), with the Pi on a table and its own power supply
-2. Sections 1 to 6 here
-3. Steps 1 to 7 of [FIRST-START.md](FIRST-START.md)
-4. Sections 7 and 8 here, with steps 8 to 11 of the Pi guide. The first full vibration calibration is part of step 11
-5. Step 8 of FIRST-START.md, then steps 12 and 13 of the Pi guide
+2. The chapter "Before you take the old board out" of [FIRST-START.md](FIRST-START.md): a number to write down, and the two cards with the
+   firmware
+3. Sections 1 to 6 here
+4. Steps 1 to 7 of FIRST-START.md
+5. Sections 7 and 8 here, with steps 8 to 11 of the Pi guide. The first full vibration calibration is part of step 11
+6. Steps 8 and 9 of FIRST-START.md, then steps 12 and 13 of the Pi guide
 
 First read the print on the board: it must say **V3.0** (chip STM32G0B1 or STM32G0B0). A **V3.0.1** is a
 different board and needs other firmware.
@@ -106,8 +109,19 @@ stays empty.
 | Pin 4 GND | GND |
 | Pin 5 5V | +5V |
 
+The screen's plug, **seen from the back of the screen with the USB and SD side on the left**, from left to right:
+
+| RS232 (right side, below SWD) | RESET | RX2 | TX2 | GND | +5V |
+| --- | --- | --- | --- | --- | --- |
+
+**Not into SWD, FIL-DET, UART4 or PS-ON, they look the same.** SWD sits directly above RS232. There the plug puts 5 V on the reset pin
+of the processor.
+
+**Connect only the board's end now.** The plug at the screen stays loose until its 5 V are measured, in step 2 of
+[FIRST-START.md](FIRST-START.md#2-load-the-firmware).
+
 The TFT pins have no key: check the 5V and GND ends twice. Sources disagree about RX and TX in the cable that
-comes with the screen. If the screen says "No printer attached", switch off and swap only those two wires.
+comes with the screen. If the screen says "The printer does not answer", switch off and swap only those two wires.
 
 ## 7. Raspberry Pi 3A+
 
@@ -122,6 +136,9 @@ and BLTouch must be checked before. Connect the three thin wires only in step 9 
 | Pin 8 (TX) | RX3 |
 | Pin 10 (RX) | TX3 |
 | Pin 6 (GND) | GND |
+
+  Seen from the back of the screen with the USB and SD side on the left, UART3 is the first plug at the bottom left. From left to
+  right: **TX3, RX3, GND**. FIL-DET next to it, UART4 and PS-ON look the same: FIL-DET and PS-ON have 3.3 V on the first pin.
 
 - Measure the screen's TX3 pin against GND before you connect it: about 3.3 V, never 5 V.
 - **Power:** a fixed 24 V to 5 V converter, at least 3 A, on the printer's supply, with a fuse, into the Pi's
@@ -142,7 +159,7 @@ and 2 of [../shaper/README.md](../shaper/README.md). The most important points:
 - Only 3.3 V. The six wires go to pins 17, 19, 21, 23, 24 and 25 of the Pi. Pins 6, 8 and 10 belong to the screen.
 - Move the head by hand to all corners, with the bed at the top and at the bottom. Nothing may pull or touch.
 
-The first **Home** after that: stay at the power switch and watch that only the BLTouch pin touches the bed.
+The first **Everything home** (page Move) after that: stay at the power switch and watch that only the BLTouch pin touches the bed.
 
 After section 6, go to [FIRST-START.md](FIRST-START.md). For sections 7 and 8, go on with step 8 of
 [../pi/README.md](../pi/README.md).

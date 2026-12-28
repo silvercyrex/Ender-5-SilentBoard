@@ -8,6 +8,7 @@ not prove that it works on a real Pi.
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -147,9 +148,14 @@ class Install(unittest.TestCase):
         for unit in ("copy-network-manager-config@wlan0.service", "hciuart.service",
                      "serial-getty@ttyAMA0.service"):
             self.assertEqual(self.get("state/" + unit), "masked\n")
-        with open(os.path.join(HERE, "printer_wifi.py"), "rb") as ours:
-            with open(os.path.join(self.root, "opt/printer-wifi/printer_wifi.py"), "rb") as file:
-                self.assertEqual(file.read(), ours.read())
+        for name in ("printer_wifi.py", "picture.py"):
+            with open(os.path.join(HERE, name), "rb") as ours:
+                with open(os.path.join(self.root, "opt/printer-wifi", name), "rb") as file:
+                    self.assertEqual(file.read(), ours.read())
+        # As the service starts it: "-I" does not look for picture.py by itself
+        run = subprocess.run([sys.executable, "-I", os.path.join(self.root, "opt/printer-wifi/printer_wifi.py"), "--help"],
+                             capture_output=True, text=True, cwd=self.root)
+        self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(        # the loader needs all of them
             sorted(os.listdir(os.path.join(self.root, "opt/printer-wifi/octoprint/scripts"))),
             sorted(os.listdir(os.path.join(HERE, "octoprint", "scripts"))))

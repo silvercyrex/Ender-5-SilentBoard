@@ -1,7 +1,8 @@
 #include "WiFiLink.h"
 #include <string.h>
+#include "PiLink.h"
 
-#define MAX_FIELDS 7
+#define MAX_FIELDS 8
 
 static WIFI_INFO info;
 const WIFI_INFO * const wifiInfo = &info;
@@ -103,6 +104,11 @@ static void sendLine(const char * word, const char * name, const char * password
   io->send(line);
   wifiLinkErase(line, sizeof(line));
 }
+
+uint32_t wifiLinkMs(void)               { return io ? io->getMs() : 0; }
+void wifiLinkSend(const char * words)   { if (io) sendLine(words, NULL, NULL); }
+uint32_t wifiLinkHeard(void)            { return lastHeard; }
+bool wifiLinkIsBusy(void)               { return isBusy; }
 
 static void startTask(WIFI_TASK task)
 {
@@ -338,8 +344,8 @@ void wifiLinkTick(void)
     case WIFI_TASK_NONE:
     {
       // ask again and again until the Pi has started, later only while somebody looks at a Wi-Fi screen
-      bool unsure = shape.watching && shape.missed > 0;  // is the Pi there at all?
-      bool wanted = watching || unsure || (!inContact && now < WIFI_STARTUP_MS);
+      bool unsure = (shape.watching && shape.missed > 0) || piLinkUnsure();  // is the Pi there at all?
+      bool wanted = watching || unsure || (!inContact && (now < WIFI_STARTUP_MS || piLinkSearches()));
       uint32_t pause = (inContact && info.state != WIFI_JOINING && missed == 0) ? WIFI_POLL_MS : WIFI_RETRY_MS;
 
       if (unsure) pause = WIFI_ANSWER_MS;
@@ -474,20 +480,28 @@ void wifiLinkClearResult(void)
   info.lastTask = WIFI_TASK_NONE;
 }
 
-static bool readNumber(const char * s, uint16_t max, uint16_t * value)
+bool wifiLinkNumber(const char * s, uint16_t max, uint16_t * value)
 {
-  uint16_t v = 0;
+  uint32_t v = 0;
   uint8_t digits = 0;
 
   for (; *s; s++)
   {
-    if (*s < '0' || *s > '9' || ++digits > 4) return false;
+    if (*s < '0' || *s > '9' || ++digits > (max > 9999 ? 5 : 4)) return false;
     v = v * 10 + (*s - '0');
   }
 
   if (digits == 0 || v > max) return false;
 
   *value = v;
+  return true;
+}
+
+bool wifiLinkHex(const char * s, uint8_t * byte)
+{
+  if (!isHex(s[0]) || !isHex(s[1])) return false;
+
+  *byte = hexValue(s[0]) << 4 | hexValue(s[1]);
   return true;
 }
 
@@ -499,11 +513,9 @@ static bool readName(const char * hex, char * name)
 
   for (size_t i = 0; i < len; i += 2)
   {
-    if (!isHex(hex[i]) || !isHex(hex[i + 1])) return false;
+    uint8_t c;
 
-    char c = (hexValue(hex[i]) << 4) | hexValue(hex[i + 1]);
-
-    if (c == '\0') return false;
+    if (!wifiLinkHex(hex + i, &c) || c == '\0') return false;
     name[i / 2] = c;
   }
 
@@ -692,8 +704,8 @@ void wifiLinkReceive(const char * line, uint16_t len)
     uint16_t n, signal, security;
     char name[WIFI_NAME_LEN + 1];
 
-    if (count != 5 || !readNumber(field[1], WIFI_MAX_APS - 1, &n) || !readNumber(field[2], 100, &signal)
-        || !readNumber(field[3], 2, &security) || !readName(field[4], name)) return;
+    if (count != 5 || !wifiLinkNumber(field[1], WIFI_MAX_APS - 1, &n) || !wifiLinkNumber(field[2], 100, &signal)
+        || !wifiLinkNumber(field[3], 2, &security) || !readName(field[4], name)) return;
 
     handleAp(signal, security, name);
   }
@@ -701,7 +713,7 @@ void wifiLinkReceive(const char * line, uint16_t len)
   {
     uint16_t n;
 
-    if (count != 2 || !readNumber(field[1], WIFI_MAX_APS, &n)) return;
+    if (count != 2 || !wifiLinkNumber(field[1], WIFI_MAX_APS, &n)) return;
 
     if (info.task == WIFI_TASK_SCAN) endTask(WIFI_RESULT_DONE);
   }
@@ -754,8 +766,8 @@ void wifiLinkReceive(const char * line, uint16_t len)
     uint8_t code = SHAPE_CODE_NONE;
     uint16_t percent;
 
-    if (count != 7 || strlen(field[2]) != 1 || !strchr("XY-", field[2][0]) || !readNumber(field[3], 100, &percent)
-        || !readNumber(field[4], 9999, &news.x) || !readNumber(field[5], 9999, &news.y)) return;
+    if (count != 7 || strlen(field[2]) != 1 || !strchr("XY-", field[2][0]) || !wifiLinkNumber(field[3], 100, &percent)
+        || !wifiLinkNumber(field[4], 9999, &news.x) || !wifiLinkNumber(field[5], 9999, &news.y)) return;
 
     while (state <= SHAPE_STOPPED && strcmp(field[1], shapeWords[state]) != 0) state++;
     if (state > SHAPE_STOPPED) return;
@@ -768,7 +780,7 @@ void wifiLinkReceive(const char * line, uint16_t len)
     news.percent = percent;
     handleShape(&news);
   }
-  else
+  else if (!piLinkWord(field, count))
   {
     return;  // unknown word
   }

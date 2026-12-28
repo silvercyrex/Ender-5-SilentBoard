@@ -4,7 +4,8 @@
 
 Uses its own settings folder. An OrcaSlicer that is open is not touched. The command line of OrcaSlicer does not
 load plugins, so this shows two things: slicing works on a PC without the plugin, and the plugin finds its line
-in real G-code. For the plugin it uses the pretend "orca" module.
+in real G-code. For the plugin it uses the pretend "orca" module. The command line does not make the pictures of the
+model either ("thumbnails"), only the window of OrcaSlicer does. So here only the setting itself can be checked.
 """
 import json
 import os
@@ -93,6 +94,20 @@ class RealOrca(unittest.TestCase):
                 self.assertTrue(lines[at + 2].startswith("M420 S1"))
                 commands = [line for line in lines[:at] if line and not line.startswith(";")]
                 self.assertFalse([line for line in commands if line.startswith(("G0", "G1", "G28"))])
+
+    def test_marks_for_the_parts(self):
+        """The screen's page "Leave out a part" needs M486 with a name, and each part must also end."""
+        for job in JOBS:
+            with self.subTest(job):
+                lines = self.gcode(job).decode("utf-8").splitlines()
+                names = [line for line in lines if line.startswith("M486 A")]
+                self.assertEqual(len(names), 1)
+                self.assertIn("cube", names[0])
+                marks = [line for line in lines if line.startswith("M486 S")]
+                self.assertEqual(marks[-1], "M486 S-1")
+                self.assertEqual(marks[::2], ["M486 S0"] * (len(marks) // 2))
+                self.assertGreater(len(marks), 100)      # twice in each layer
+                self.assertIn("; thumbnails = 176x176/QOI, 300x300/PNG", lines)
 
     def test_plugin_with_this_gcode(self):
         sys.dont_write_bytecode = True

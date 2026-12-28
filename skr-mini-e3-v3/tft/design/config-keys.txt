@@ -1,0 +1,126 @@
+serial_port:P1:6 P2:0 P3:6 P4:0
+command_checksum:0
+advanced_ok:0
+tx_slots:2
+tx_delay:0
+tx_prefetch:0
+emulated_m600:0
+emulated_m109_m190:0
+event_led:1
+file_comment_parsing:1
+rotated_ui:0
+language:0
+status_screen:1
+title_background_color:1
+menu_background_color:1
+menu_font_color:0
+reminder_font_color:2
+status_font_color:5
+status_xyz_bg_color:15
+list_border_color:15
+list_button_bg_color:15
+mesh_min_color:7
+mesh_max_color:2
+terminal_color_scheme:0
+ack_notification:2
+files_sort_by:0
+files_list_mode:1
+filename_extension:1
+fan_speed_percentage:1
+persistent_info:0
+terminal_ack:0
+notification_m117:0
+prog_source:1
+prog_disp_type:2
+layer_disp_type:0
+default_mode:3
+serial_always_on:0
+marlin_background_color:1
+marlin_font_color:0
+marlin_fullscreen:0
+marlin_show_title:0
+marlin_title:Marlin Mode
+marlin_type:0
+hotend_count:1
+heated_bed:1
+heated_chamber:0
+ext_count:1
+fan_count:1
+controller_fan:0
+max_temp:T0:240 T1:240 T2:240 T3:240 T4:240 T5:240 BED:115 CHAMBER:60
+min_temp:180
+fan_max:F0:255 F1:255 F2:255 F3:255 F4:255 F5:255 CtA:255 CtI:255
+size_min:X16 Y0 Z0
+size_max:X240 Y230 Z300
+xy_speed:S1000 N3000 F5000
+z_speed:S240 N300 F300
+ext_speed:S60 N120 F300
+auto_load_leveling:0
+onboard_sd:0
+M27_refresh_time:3
+M27_always_active:1
+long_filename:2
+pause_retract:R2.0 P6.0
+pause_pos:X26.0 Y220.0
+pause_z_raise:10.0
+pause_feedrate:XY6000 Z300 E300
+level_edge_distance:20
+level_z_pos:0.2
+level_z_raise:10.0
+level_feedrate:XY6000 Z300
+inverted_axis:X0 Y0 Z0 LY0
+probing_z_offset:1
+probing_z_raise:20.0
+z_steppers_alignment:0
+touchmi_sensor:0
+preheat_name_1:PLA
+preheat_temp_1:T205 B60
+preheat_name_2:PETG
+preheat_temp_2:T235 B75
+preheat_name_3:TPU
+preheat_temp_3:T225 B45
+preheat_name_4:---
+preheat_temp_4:T20 B20
+preheat_name_5:---
+preheat_temp_5:T20 B20
+preheat_name_6:---
+preheat_temp_6:T20 B20
+ps_active_high:1
+ps_auto_shutdown:0
+ps_auto_shutdown_temp:50
+fil_runout:0
+fil_runout_inverted:1
+fil_runout_nc:1
+fil_runout_noise_threshold:100
+fil_runout_distance:7
+pl_recovery:0
+pl_recovery_home:0
+pl_recovery_z_raise:10.0
+btt_mini_ups:0
+touch_sound:1
+toast_sound:1
+alert_sound:1
+heater_sound:1
+lcd_brightness:8
+lcd_idle_brightness:5
+lcd_idle_time:5
+lcd_lock_on_idle:0
+led_color:R:255 G:255 B:255 W:255 P:255 I:255
+led_always_on:0
+knob_led_color:0
+knob_led_idle:1
+neopixel_pixels:0
+custom_label_1:Motors off
+custom_gcode_1:M84\n
+custom_label_2:Use bed map
+custom_gcode_2:M420 S1\n
+custom_label_3:Save settings
+custom_gcode_3:M500\n
+custom_label_4:Load saved settings
+custom_gcode_4:M501\n
+start_gcode_enabled:1
+end_gcode_enabled:0
+cancel_gcode_enabled:1
+start_gcode:G28 X Y\n
+end_gcode:M104 S0\nM140 S0\nM107\nG27 P2\nM84 X Y E\n
+cancel_gcode:M104 S0\nM140 S0\nM107\nG27 P2\nM84 X Y E\n

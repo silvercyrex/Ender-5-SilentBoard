@@ -43,7 +43,8 @@ class Presets(unittest.TestCase):
     def test_only_these_settings_differ(self):
         named = {"name", "printer_settings_id", "print_settings_id", "filament_settings_id", "compatible_printers",
                  "printer_model", "default_print_profile", "default_filament_profile"}
-        changed = {"machine": {"machine_start_gcode", "printer_notes"}, "process": {"slicing_pipeline_plugin"},
+        changed = {"machine": {"machine_start_gcode", "printer_notes", "thumbnails"},
+                   "process": {"slicing_pipeline_plugin", "exclude_object"},
                    "filament": {"filament_id"}}
         for name, old in self.old.items():
             new = self.new[name.replace("Ender 5 BLTouch", "Ender 5 Touch")]
@@ -57,7 +58,13 @@ class Presets(unittest.TestCase):
         self.assertTrue(lines[at - 1].startswith("M109 S150"))
         self.assertTrue(lines[at + 1].startswith("G28"))
         self.assertTrue(lines[at + 2].startswith("M420 S1"))
-        self.assertEqual(machine["thumbnails"], "")
+
+    def test_pictures_and_parts(self):
+        """tft/UI/Pictures.c wants the 176 x 176 QOI, pi/printer_wifi.py the 300 x 300 PNG."""
+        self.assertEqual(self.new[MACHINE]["thumbnails"], "176x176/QOI, 300x300/PNG")
+        for preset in self.new.values():
+            if preset["type"] == "process":
+                self.assertEqual(preset["exclude_object"], "1")
 
     def test_the_plugin_is_named_right(self):
         plugin = (HERE.parent / "vibration_check.py").read_text(encoding="utf-8")

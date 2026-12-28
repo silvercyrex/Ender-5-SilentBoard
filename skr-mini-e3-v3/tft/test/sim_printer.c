@@ -4,9 +4,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include "sim.h"
+#include "sim_settings.h"
 #include "os_timer.h"
 
 #define NOW os_counter.ms
+bool isPrinting(void);  // the screen
 
 SIM_MARLIN marlin;
 SIM_PI pi;
@@ -17,13 +19,46 @@ typedef struct { char line[128]; int port; } JOB;
 static JOB queue[64]; static int qCount = 0;
 static char rx[2][256]; static int rxLen[2];
 static char * mlog, * ulog;
-static bool busy, waitNozzle, waitBed; static uint32_t busyUntil, lastBusyMsg, lastExtrude;
+static bool busy, waitNozzle, waitBed, waitUser, userAsked; static uint32_t busyUntil, lastBusyMsg, lastExtrude, printed;  // printed: the screen printed then
+static bool okOpen, homing, moving; static float moveFrom[4]; static uint32_t moveStart;  // okOpen: the "ok" comes when the command has ended
+static bool longOk;
 static int tempReport, posReport; static uint32_t lastTemp, lastPos;
 static double feed = 1500;
 static char octoLines[40][64]; static int octoLineCount = 0, octoLine = 0;
 static int octoStep = 0; int octoFeed = 6000; static uint32_t octoCancelAt = 0; static bool octoCancelling = false;
 
-static void tft(const char * s) { portRaw(0, s, strlen(s)); }
+//
+// The wire between screen and printer. SIM_WIRE says what gets lost on it
+//
+
+SIM_WIRE wire;
+static uint32_t lastN;    // the last line number that came from the screen
+static bool okLost;       // the next "ok" is the one that gets lost
+static uint32_t chance = 1;
+static bool dice(int perMille) { chance = chance * 1103515245 + 12345; return perMille && (int) ((chance >> 16) % 1000) < perMille; }
+
+static void hurt(char * s, int len)  // one byte is another one now, or is missing
+{
+  int i = chance >> 8 & 0xFFFF; i %= len;
+  if (chance >> 24 & 1) s[i] ^= 4; else memmove(s + i, s + i + 1, len - i);
+}
+
+static void tft(const char * s)
+{
+  char t[600]; bool ok = !strncmp(s, "ok", 2);
+
+  while (strlen(s) > 1 && strchr(s, '\n') && strchr(s, '\n')[1]) { int n = strchr(s, '\n') + 1 - s; memcpy(t, s, n); t[n] = 0; tft(t); s += n; }  // line by line
+  if (ok && okLost) { okLost = false; wire.done++; return; }
+  if (wire.loseAnswer && strstr(s, wire.loseAnswer)) { wire.loseAnswer = NULL; wire.done++; if (wire.instead) portRaw(0, wire.instead, strlen(wire.instead)); wire.instead = NULL; return; }
+  if (wire.cutBack) return;
+  strcpy(t, s);
+  if (wire.noise && dice(wire.noise) && !strstr(s, "//action")) { wire.done++; if (wire.whole) return; hurt(t, strlen(t)); }
+  portRaw(0, t, strlen(t));
+}
+
+void wireLose(const char * line, SIM_LOSS how) { wire.lose = line; wire.how = how; wire.skip = 0; wire.times = 1; }
+void wireCount(uint32_t n) { lastN = n; }
+static void wireStart(uint32_t seed) { memset(&wire, 0, sizeof wire); lastN = 0; okLost = false; chance = seed; }
 const char * marlinLog(void) { return mlog; }
 void marlinLogClear(void) { mlog[0] = 0; }
 const char * usbLog(void) { return ulog; }
@@ -34,11 +69,32 @@ bool marlinSaw(const char * t) { return marlinCount(t) > 0; }
 
 bool marlinShakes(void) { return NOW >= marlin.shakeStart && NOW < marlin.shakeEnd; }
 
+const char * marlinName(int board) { return board ? "Ender-5 SKR V1.3" : "Ender-5 SKR Mini E3 V3.0"; }
+
 void marlinReset(void)
 {
   mlog = calloc(1, 1 << 22); ulog = calloc(1, 1 << 20);
   memset(&marlin, 0, sizeof marlin);
-  marlin.alive = true; marlin.nozzle = marlin.bed = 25; marlin.motorTimeout = 120; marlin.lowZ = 999;
+  wireStart(1);
+  marlin.alive = true; marlin.nozzle = marlin.bed = 25; marlin.motorTimeout = 120; marlin.lowZ = 999; marlin.part = -1; marlin.board = SIM_BOARD;
+  settingsReset(); settingsStart();
+}
+
+static void marlinKill(const char * why)
+{
+  char s[200];
+  sprintf(s, "%sError:Printer halted. kill() called!\n", why); tft(s);
+  marlin.killed = true; marlin.nozzleTarget = marlin.bedTarget = 0;
+}
+
+void marlinRestart(void)
+{
+  lastN = 0; okLost = false;
+  qCount = 0; busy = waitNozzle = waitBed = waitUser = okOpen = homing = moving = longOk = false; busyUntil = printed = 0; tempReport = posReport = 0; rxLen[0] = 0;
+  marlin.alive = true; marlin.killed = marlin.homed = marlin.relative = marlin.relativeE = false; marlin.nozzleTarget = marlin.bedTarget = 0; marlin.motorTimeout = 120; marlin.fan = 0;
+  marlin.shakeEnd = 0; marlin.afterKill = 0; marlin.part = -1; marlin.partsOut = 0;
+  settingsStart();
+  tft("start\n External Reset\necho:Marlin bugfix-2.1.x\necho:V89 stored settings retrieved (791 bytes; crc 12345)\n");
 }
 
 static void octoScript(const char * const * lines, int count)
@@ -52,7 +108,12 @@ void octoStart(const char * const * lines, int count)
   static const char * const start[] = {"M118 P1 A1 action:print_start", "M84 S14400"};  // pi/octoprint/scripts/beforePrintStarted
   octoScript(start, 2);
   for (int i = 0; i < count; i++) strcpy(octoLines[octoLineCount++], lines[i]);
-  octoPrinting = true;
+  octoPrinting = true; marlin.relativeE = false;  // as every file says at its start. The cancel script has left M83, and E would double with each line
+}
+
+void octoDies(void)
+{
+  octoAlive = octoPrinting = octoPaused = octoCancelling = false; octoCancelAt = 0; octoCheck = 0; octoLine = octoLineCount = 0;
 }
 
 static int shapeStep = -1;
@@ -89,14 +150,90 @@ static void addJob(const char * line, int port)
 }
 void marlinFromHost(const char * line) { addJob(line, 2); }
 
+static void lineError(const char * why)  // gcode_line_error() in Marlin's queue.cpp
+{
+  char s[100];
+  wire.asked++;
+  sprintf(s, "Error:%s, Last Line: %u\n", why, lastN); tft(s);
+  sprintf(s, "Resend: %u\n", lastN + 1); tft(s);
+  tft("ok\n");
+}
+
+// Marlin's get_serial_commands(): numbers and sums. false: this line is not run. What stays in l is the command alone
+static bool lineTaken(char * l)
+{
+  char * star, * to = l;
+
+  if (strlen(l) > 95) { if (*l == 'N') { printf("FAIL Marlin cuts this line: %s\n", l); exit(1); } l[95] = 0; }  // MAX_CMD_SIZE
+  if (*l != 'N') return true;
+
+  bool m110 = strstr(l, "M110") != NULL; char * n2 = m110 ? strchr(l + 4, 'N') : NULL;
+  uint32_t n = strtoul(n2 ? n2 + 1 : l + 1, NULL, 10);
+
+  if (n != lastN + 1 && !m110)
+  {
+    if (n + 1 == lastN || n == lastN) { wire.twice++; return false; }  // Marlin says nothing at all then
+    lineError("Line Number is not Last Line Number+1"); return false;
+  }
+
+  if (!wire.noise && (strchr(l, ';') || strchr(l, '\\'))) { printf("FAIL Marlin drops a part of this line, its sum is wrong then: %s\n", l); exit(1); }
+  star = strrchr(l, '*');
+  if (!star) { lineError("No Checksum with line number"); return false; }
+
+  uint8_t sum = 0;
+  for (char * p = l; p < star; p++) sum ^= *p;
+  if (atoi(star + 1) != sum) { lineError("checksum mismatch"); return false; }
+
+  lastN = n; *star = 0;
+  for (l++; *l >= '0' && *l <= '9'; l++) {}
+  while (*l == ' ') l++;
+  memmove(to, l, strlen(l) + 1);
+  return true;
+}
+
 void marlinByte(char c)
 {
   if (c != '\n') { if (rxLen[0] < 255) rx[0][rxLen[0]++] = c; return; }
-  rx[0][rxLen[0]] = 0; rxLen[0] = 0;
-  if (!marlin.alive) return;
+  rx[0][rxLen[0]] = 0;
+  if (!marlin.alive) { rxLen[0] = 0; return; }
+  if (wire.lose && strstr(rx[0], wire.lose))
+  { // one line, or its "ok"
+    if (wire.skip-- > 0) {}
+    else
+    {
+      int how = wire.how;
+      if (--wire.times <= 0) wire.lose = NULL;
+      wire.skip = 0;
+      if (how == LOSE_OK) okLost = wire.okWaits = true;
+      else
+      {
+        wire.done++;
+        if (how == LOSE_LINE) { rxLen[0] = 0; return; }
+        if (how == LOSE_END) return;  // the next line comes right behind it
+        if (how == HURT_LINE) rx[0][rxLen[0] / 2] ^= 1;
+        if (how == HURT_NUMBER) memmove(rx[0], rx[0] + 1, rxLen[0]--);
+      }
+    }
+  }
+  if (wire.cut) { rxLen[0] = 0; return; }
+  if (rxLen[0] && wire.noise && dice(wire.noise) && rx[0][0] == 'N') { wire.done++; if (wire.whole) { rxLen[0] = 0; return; } hurt(rx[0], rxLen[0]); }
+  rxLen[0] = 0;
+  if (rx[0][0] == 0) return;
+  if (!marlin.killed && !lineTaken(rx[0])) return;
   if (!strncmp(rx[0], "@W", 2)) { printf("FAIL Wi-Fi line reached Marlin\n"); exit(1); }
-  if (!strncmp(rx[0], "M108", 4)) waitNozzle = waitBed = false;   // emergency parser
-  if (!strncmp(rx[0], "M112", 4)) marlin.killed = true;
+  if (marlin.killed) { marlin.afterKill++; return; }
+  if (!strncmp(rx[0], "M108", 4)) { waitNozzle = waitBed = waitUser = false; settingsM108(); }  // emergency parser
+  if (!strncmp(rx[0], "M112", 4)) { marlinKill(""); return; }
+  if (!strncmp(rx[0], "M410", 4))
+  {
+    if (settingsProbing() || (homing && NOW < busyUntil)) { printf("FAIL M410 while it homes or probes\n"); marlinKill("echo:Homing Failed\n"); return; }
+    if (moving && NOW < busyUntil && !marlin.deafM410)
+    { // it stands somewhere on its way now
+      float part = (float) (NOW - moveStart) / (busyUntil - moveStart);
+      for (int i = 0; i < 4; i++) marlin.pos[i] = moveFrom[i] + (marlin.pos[i] - moveFrom[i]) * part;
+      busyUntil = NOW;
+    }
+  }
   addJob(rx[0], 1);
 }
 
@@ -112,9 +249,10 @@ static void posLine(char * s) { sprintf(s, "X:%.2f Y:%.2f Z:%.2f E:%.2f Count X:
 static void run(JOB * j)
 {
   const char * l = j->line; char s[256]; int n = atoi(l + 1);
+  if (!strchr("GMT", *l)) { if (j->port == 1) { sprintf(s, "echo:Unknown command: \"%.100s\"\n", l); tft(s); tft("ok\n"); } return; }
   bool okSent = false;
   if (j->port == 1) sprintf(mlog + strlen(mlog), "%u %.0f %s\n", NOW, marlin.nozzle, l);
-  if (*l == 'G' && n == 27 && marlin.homed && marlin.shaken) { printf("FAIL parking without homing after M495: %s\n", l); }
+  if (*l == 'G' && n == 27 && marlin.homed && marlin.shaken) { printf("FAIL parking without homing after M495: %s port %d\n", l, j->port); }
   if (*l == 'G' && n == 28) { marlin.turned = marlin.shaken = false; marlin.last[0] = marlin.last[1] = true; }
   if (*l == 'G' && n == 4) marlin.justAborted = false;
   if (*l == 'G' && n <= 1 && (has(l, 'X') || has(l, 'Y')) && !marlin.justAborted)
@@ -130,13 +268,22 @@ static void run(JOB * j)
     if (marlin.turned && far > 0.5f) { printf("FAIL this move may go the wrong way: %s\n", l); }
   }
 
-  if (*l == 'G' && n <= 1)
+  homing = moving = false;
+  if (*l == 'M' && n == 600 && j->port == 1)
+  {
+    tft("//action:prompt_begin Nozzle Parked\n//action:prompt_button Continue\n//action:prompt_show\n");
+    waitUser = userAsked = busy = marlin.blockedByOwnWait = true; return;
+  }
+  if (settingsRun(l, j->port)) { if (settingsBusy()) longOk = j->port == 1; else if (j->port == 1) tft("ok\n"); return; }
+
+  if (*l == 'G' && l[1] >= '0' && l[1] <= '9' && n <= 1)
   {
     float to[4]; double d = 0; const char * k = "XYZE";
     for (int i = 0; i < 4; i++)
     {
       bool rel = (i == 3) ? marlin.relativeE : marlin.relative;
       to[i] = has(l, k[i]) ? val(l, k[i], 0) + (rel ? marlin.pos[i] : 0) : marlin.pos[i];
+      if (i < 3 && marlin.homed && simEdges) { static const float edge[3] = {240, 230, 300}; to[i] = fminf(fmaxf(to[i], 0), edge[i]); }  // soft endstops
       d += (to[i] - marlin.pos[i]) * (to[i] - marlin.pos[i]);
       if (i == 3 && to[i] != marlin.pos[i])
       {
@@ -145,20 +292,24 @@ static void run(JOB * j)
         if (marlin.nozzle < 170 && j->port == 1) { printf("FAIL cold extrusion: %s at %.0f\n", l, marlin.nozzle); }
       }
       if (i == 2 && to[i] != marlin.pos[i]) marlin.lowZ = fminf(marlin.lowZ, to[i]);
+      moveFrom[i] = marlin.pos[i];
       marlin.pos[i] = to[i];
     }
     if (has(l, 'F')) feed = val(l, 'F', feed);
+    moving = true; moveStart = NOW;
     busyUntil = NOW + (uint32_t) (sqrt(d) / (feed / 60) * 1000);
   }
   else if (*l == 'G' && n == 28 && has(l, 'X')) { marlin.pos[0] = 240; marlin.pos[1] = 230; marlin.pos[2] += 5; busyUntil = NOW + 5000; }
-  else if (*l == 'G' && n == 28) { marlin.homed = true; marlin.pos[0] = 128; marlin.pos[1] = 115; marlin.pos[2] = 10; busyUntil = NOW + 5000; }
+  else if (*l == 'G' && n == 28) { marlin.homed = true; marlin.pos[0] = 128; marlin.pos[1] = 115; marlin.pos[2] = 10; settingsHomed(); busyUntil = NOW + 5000; }
   else if (*l == 'G' && n == 29) busyUntil = NOW + 60000;
   else if (*l == 'G' && n == 27) { if (marlin.homed) { marlin.pos[0] = 26; marlin.pos[1] = 220; marlin.pos[2] += 20; busyUntil = NOW + 2000; } else tft("echo:Home XYZ first\n"); }
+  else if (*l == 'G' && n == 4) busyUntil = NOW + (uint32_t) (val(l, 'S', 0) * 1000 + val(l, 'P', 0));
   else if (*l == 'G' && n == 90) marlin.relative = marlin.relativeE = false;
   else if (*l == 'G' && n == 91) marlin.relative = marlin.relativeE = true;
   else if (*l == 'G' && n == 92) { if (has(l, 'E')) marlin.pos[3] = val(l, 'E', 0); }
   else if (*l == 'M') switch (n)
   {
+    case 110: { const char * p = strchr(l + 1, 'N'); if (p) lastN = atoi(p + 1); else { sprintf(s, "Line: %u\n", lastN); if (j->port == 1) tft(s); } break; }
     case 82: marlin.relativeE = false; break;
     case 83: marlin.relativeE = true; break;
     case 495:  // homes, says "ok" and shakes in the background
@@ -166,14 +317,17 @@ static void run(JOB * j)
       marlin.tests++;
       marlin.homed = true; marlin.pos[0] = 128; marlin.pos[1] = 115; marlin.pos[2] = 10; marlin.turned = marlin.shaken = true;
       marlin.last[0] = marlin.last[1] = false;  // from the probe's place to the middle
-      busyUntil = marlin.shakeStart = NOW + 20000; marlin.shakeEnd = marlin.shakeStart + (strstr(l, "T120") ? 90000 : 15000);
+      busyUntil = marlin.shakeStart = NOW + 20000; marlin.shakeEnd = marlin.shakeStart + (strstr(l, "T120") ? 90000 : strstr(l, "T60 O20") ? 15000 : (uint32_t) (1000 * val(l, 'O', 40) * log2f(val(l, 'T', 100) / val(l, 'F', 5))));
       break;
     case 496:
       if (marlinShakes()) { marlin.aborted++; marlin.justAborted = true; }
-      if (j->port == 1) tft(marlinShakes() ? "Resonance Test aborted.\n" : "No active Resonance Test to abort.\n");
+      if (j->port == 1 && !marlin.mute) tft(marlinShakes() ? "Resonance Test aborted.\n" : "No active Resonance Test to abort.\n");
       marlin.shakeEnd = 0;
       break;
     case 84: if (has(l, 'X')) marlin.homed = false; if (has(l, 'S')) marlin.motorTimeout = val(l, 'S', 0); if (has(l, 'X')) marlin.motorsOff = true; break;
+    case 290: marlin.baby += fminf(fmaxf(val(l, 'Z', 0), -2), 2); settingsBaby(strstr(l, " P0") ? 0 : val(l, 'Z', 0));
+      if (strstr(l, " P0") ? isPrinting() : !printed || NOW - printed > 60000) printf("FAIL %s: only the first layer of a print may change M851 with it\n", l);  // the wizard for the height puts it back. 60 s: it can wait behind G28 and run when the print has just been stopped. M851 is read behind it
+      break;
     case 106: marlin.fan = val(l, 'S', 255); break;
     case 107: marlin.fan = 0; break;
     case 104: marlin.nozzleTarget = val(l, 'S', 0); break;
@@ -186,7 +340,9 @@ static void run(JOB * j)
     case 155: tempReport = val(l, 'S', 0); break;
     case 115:
       if (j->port == 1)
-        tft("FIRMWARE_NAME:Marlin 2.1.3 (test) SOURCE_CODE_URL:github.com/MarlinFirmware/Marlin PROTOCOL_VERSION:1.0 MACHINE_TYPE:Ender 5 EXTRUDER_COUNT:1 UUID:0\n"
+        tft("FIRMWARE_NAME:Marlin 2.1.3 (Dec 28 2026 10:11:12) SOURCE_CODE_URL:github.com/MarlinFirmware/Marlin PROTOCOL_VERSION:1.0 MACHINE_TYPE:"),
+        tft(marlinName(marlin.board)),
+        tft(" KINEMATICS:Cartesian EXTRUDER_COUNT:1 UUID:0\n"
             "Cap:EEPROM:1\nCap:AUTOREPORT_POS:1\nCap:AUTOREPORT_TEMP:1\nCap:AUTOLEVEL:1\nCap:Z_PROBE:1\nCap:LEVELING_DATA:1\nCap:BUILD_PERCENT:1\n"
             "Cap:EMERGENCY_PARSER:1\nCap:HOST_ACTION_COMMANDS:1\nCap:PROMPT_SUPPORT:1\nCap:SDCARD:0\n");
       break;
@@ -200,13 +356,17 @@ static void run(JOB * j)
       break;
     }
   }
+  homing = *l == 'G' && n == 28;
+  if (*l == 'M' && n == 495) homing = true;
+  if (!moving && busyUntil > NOW && !okSent && j->port == 1) { okOpen = true; return; }  // only for moves the "ok" comes at once
   if (!okSent && j->port == 1 && !waitNozzle && !waitBed) tft("ok\n");
   if (waitNozzle || waitBed) { busy = true; marlin.blockedByOwnWait = j->port == 1; }
 }
 
 void marlinTick(void)
 {
-  if (!marlin.alive || marlin.killed) return;
+  if (isPrinting()) printed = NOW;
+  if (!marlin.alive || marlin.killed || marlin.deaf) return;
 
   if (NOW % 100 == 0)
   {
@@ -223,8 +383,9 @@ void marlinTick(void)
   if (NOW - lastExtrude >= 600000) { marlin.nozzleTarget = marlin.bedTarget = 0; lastExtrude = NOW; }
 
   char s[256];
-  if (tempReport && NOW - lastTemp >= (uint32_t) tempReport * 1000) { lastTemp = NOW; tempLine(s, ""); tft(s); }
-  if (posReport && NOW - lastPos >= (uint32_t) posReport * 1000) { lastPos = NOW; posLine(s); tft(s); }
+  bool hush = marlin.tapTime && settingsProbing();  // Marlin's autoreport_paused
+  if (tempReport && !hush && NOW - lastTemp >= (uint32_t) tempReport * 1000) { lastTemp = NOW; tempLine(s, ""); tft(s); }
+  if (posReport && !hush && NOW - lastPos >= (uint32_t) posReport * 1000) { lastPos = NOW; posLine(s); tft(s); }
 
   if (octoCancelling && !octoCancelAt && octoLine >= octoLineCount && marlinHostBacklog() == 0) octoCancelling = false;
   if (octoCancelAt && NOW >= octoCancelAt)
@@ -259,18 +420,26 @@ void marlinTick(void)
 
   if (busy)
   {
-    if (NOW - lastBusyMsg >= 2000) { lastBusyMsg = NOW; tft("echo:busy: processing\n"); }
+    if (NOW - lastBusyMsg >= 2000) { lastBusyMsg = NOW; tft(waitUser ? "echo:busy: paused for user\n" : "echo:busy: processing\n"); }
     if (waitNozzle && marlin.nozzle >= marlin.nozzleTarget - 1) waitNozzle = false;
     if (waitBed && marlin.bed >= marlin.bedTarget - 1) waitBed = false;
-    if (waitNozzle || waitBed) return;
+    if (waitNozzle || waitBed || waitUser) return;
     busy = false;
+    if (userAsked) { userAsked = false; tft("//action:prompt_begin Resuming\n//action:prompt_show\n"); }
     if (marlin.blockedByOwnWait) tft("ok\n");
+  }
+  if (settingsBusy())
+  {
+    if (!hush && NOW - lastBusyMsg >= 2000) { lastBusyMsg = NOW; tft("echo:busy: processing\n"); }
+    if (settingsTick() && longOk) { longOk = false; tft("ok\n"); }
+    return;
   }
   if (NOW < busyUntil)
   {
     if (NOW - lastBusyMsg >= 2000) { lastBusyMsg = NOW; tft("echo:busy: processing\n"); }
     return;
   }
+  if (okOpen) { okOpen = false; tft("ok\n"); }
   if (qCount && marlinShakes() && queue[0].line[0] == 'G' && atoi(queue[0].line + 1) <= 29) return;  // moves wait for the end of the test
   if (qCount) { JOB j = queue[0]; memmove(queue, queue + 1, --qCount * sizeof(JOB)); run(&j); }
 }
@@ -284,6 +453,7 @@ int piNoise = 0;  // damages so many lines from the Pi
 static ANSWER answers[64]; static int aCount; static uint32_t joinEnd = 0;
 
 static void later(uint32_t ms, const char * text) { answers[aCount].at = NOW + ms; strcpy(answers[aCount++].text, text); }
+void piLater(uint32_t ms, const char * text) { later(ms, text); }
 
 void piRaw(const char * b, int n) { portRaw(2, b, n); }
 void piSend(const char * body)
@@ -371,6 +541,7 @@ void piByte(char c)
   if (strncmp(l, "@W ", 3) || strcmp(l + len - 3, sum)) { printf("FAIL bad line to the Pi: %s\n", l); exit(1); }
   if (!pi.alive) return;
   if (piCut) return;
+  if (!disk.on && !strcmp(l, "@W LIVE*21")) return;  // an old program. It does not count as a lost line
   if (piDeaf > 0) { piDeaf--; return; }
   l += 3; l[len - 6] = 0;
 
@@ -394,6 +565,7 @@ void piByte(char c)
   }
   else if (!strcmp(l, "FORGET")) { pi.state = "IDLE"; later(500, "STATE IDLE"); }
   else if (!strcmp(l, "POWEROFF")) { if (pi.printing) later(50, "STATE BUSY"); else { later(100, "STATE BYE"); } }
+  else simDiskLine(l);
 }
 
 void piTick(void)

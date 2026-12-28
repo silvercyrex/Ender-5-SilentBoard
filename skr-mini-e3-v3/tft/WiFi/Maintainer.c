@@ -1,8 +1,12 @@
 #include "Maintainer.h"
 #include "includes.h"
+#include "ui_kit.h"
+#include "ui_pages.h"
 
 static bool allowed = false;
 static void (* wantedMenu)(void) = NULL;
+
+const UI_ASK uiAskHelper = {"This part is for your helper", "Wrong values can damage the printer.", "Continue", NULL, "Back", UI_PANEL, I_WARN_38};
 
 static void openWanted(void)
 {
@@ -17,15 +21,16 @@ bool maintainerAllowed(void (* menu)(void))
   wantedMenu = menu;
   CLOSE_MENU();
 
-  popupDialog(DIALOG_TYPE_QUESTION, "Settings", "These settings are for the\nperson who maintains the\nprinter. Continue?",
-              "Continue", "Back", openWanted, NULL, NULL);
-  loopPopup();  // draw it now, without showing the menu below for a moment
+  uiAskLater(&uiAskHelper, openWanted, NULL);
+  loopPopup();  // open it now, without showing the page below for a moment
 
   return false;
 }
 
+bool maintainerIsOpen(void) { return allowed; }
+
 void maintainerLoop(void)
 {
-  if (MENU_IS(menuStatus) || MENU_IS(menuMain) || MENU_IS(menuPrinting) || MENU_IS(menuMore))
+  if (uiShows(PAGE_HOME) || uiShows(PAGE_MORE) || uiShows(PAGE_PRINT) || uiShows(PAGE_WARM) || uiShows(PAGE_PAUSED) || uiShows(PAGE_DONE))
     allowed = false;
 }

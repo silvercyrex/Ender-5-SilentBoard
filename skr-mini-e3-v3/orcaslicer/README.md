@@ -23,6 +23,12 @@ You can drag it to another side by its title.
 Qualities, filaments, first print and fine tuning are the same as in
 [../../orcaslicer/README.md](../../orcaslicer/README.md). **Never set the nozzle above 240.**
 
+**Import them again whenever this project was updated, and slice older files again.** Since the newest version the settings do two more things in
+each file:
+
+- **Two small pictures of the model.** The printer's screen shows them in its list and while it prints. Files from before have none, they print all the same.
+- **Marks for each part on the plate** ("Exclude objects"). So one part that has come loose can be left out while the others go on: *Adjust > More > Leave out a part*.
+
 ## The check box
 
 - **Ticked** (as at the start): the printer first heats up, then shakes the head for a short time, then prints. This adds
@@ -31,7 +37,8 @@ Qualities, filaments, first print and fine tuning are the same as in
 - OrcaSlicer remembers your choice. It counts at the moment you press **Print**, **Upload and print** or **Export**.
   You need not slice again after a change.
 
-The check needs the sensor on the print head and **one full calibration**, started from the menu of the printer's screen.
+The check needs the sensor on the print head and **one full calibration**, started on the printer's screen: *More > For the helper >
+Vibration test*.
 Without them, or if something is unclear, the printer skips the check, says so, and prints with the saved values.
 
 ## What is different from Bambu Lab
@@ -41,7 +48,7 @@ Without them, or if something is unclear, the printer skips the check, says so, 
 | The box is in the window that opens when you send a print | The box is always there, below the 3D view |
 | The printer gets the choice together with the print | The choice is written into the file. Printing the same file again does the same again |
 
-Both have the full calibration in the menu of the printer.
+Both have the full calibration on the screen of the printer.
 
 A file on a USB stick in the screen always prints without the check, ticked or not.
 
@@ -66,10 +73,12 @@ A file on a USB stick in the screen always prints without the check, ticked or n
   the plugin has a problem, the file stays as it was and the export goes on. The reason is in OrcaSlicer's log.
 - The preview shows the G-code before this change.
 - **Settings are made by a program.** Change them in `../../orcaslicer/presets`, then run `python make_presets.py`.
-  Only the names, the line above, the plugin and the notes differ.
+  Only the names, the line above, the plugin, the notes, the pictures (`thumbnails`) and the marks (`exclude_object`) differ. The
+  pictures must stay `176x176/QOI, 300x300/PNG`: the screen reads the first one from a USB stick, the Pi the second one.
 - **Tests:** `python tests/test_plugin.py`, `python tests/test_presets.py` and
   `python tests/test_orca.py "path of orca-slicer.exe"`.
 
-> **Not tested yet:** the box and the change of the file inside the running OrcaSlicer. Tested on a PC: the plugin with
+> **Not tested yet:** the pictures (the command line of OrcaSlicer makes none, so look for `thumbnail_QOI begin 176x176` and
+> `thumbnail begin 300x300` at the top of an exported file), the box and the change of the file inside the running OrcaSlicer. Tested on a PC: the plugin with
 > a pretend OrcaSlicer, and slicing with the real one. After installing, export one file with the box ticked and one
 > without, open both in a text editor and look for `M118 vibration-check quick`.

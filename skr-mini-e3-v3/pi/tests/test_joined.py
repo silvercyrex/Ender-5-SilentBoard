@@ -13,13 +13,12 @@ from the OrcaSlicer presets, changed by the OrcaSlicer plugin.
 
 import concurrent.futures
 import ctypes
+import encodings.idna  # noqa: F401  used by every web address. Many threads at once must not be the first to load it
 import http.server
 import importlib.util
 import json
 import os
 import queue
-import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -30,6 +29,8 @@ from unittest import mock
 from fake_marlin import FakeMarlin
 from fake_service import RealClock
 from fakes import FakeBackend, pw
+import screen_code
+from screen_code import MS, SEND, WIPE, ZIG, Io
 from vibration_rig import Rig, check, load_plugin, logging
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -195,7 +196,7 @@ class World(Rig):
         self.service = pw.Service(self, pw.JoinLogic(FakeBackend(RealClock(), {})), guard, octoprint, lambda: None,
                                   lambda: "ender5.local")
         self.service_stop = threading.Event()
-        for work in (self.service.run_worker, guard.run, self.service.calibration.run):
+        for work in (self.service.run_worker, guard.run, self.service.calibration.run, *self.service.files.loops()):
             threading.Thread(target=work, args=(self.service_stop,), daemon=True).start()
 
     def stop_service(self):
@@ -203,6 +204,7 @@ class World(Rig):
         self.service.port = mock.Mock()
         self.service.stop_worker()
         self.service.calibration.wake()
+        self.service.files.wake()
         self.service.guard.wake()
 
     def write(self, data):
@@ -282,28 +284,35 @@ class World(Rig):
         self.assertEqual(self.marlin.shaking(), "-")
 
 
-def sliced_file():
-    """The start G-code of the preset as OrcaSlicer's plugin leaves it, without comments as OctoPrint sends it."""
-    if not hasattr(sliced_file, "lines"):
-        folder = os.path.join(ROOT, "orcaslicer")
-        spec = importlib.util.spec_from_file_location("orca_vibration", os.path.join(folder, "vibration_check.py"))
-        plugin = importlib.util.module_from_spec(spec)
-        with mock.patch.object(sys, "path", [os.path.join(folder, "tests", "fake")] + sys.path):
-            spec.loader.exec_module(plugin)
-        with open(os.path.join(folder, "presets", "Ender 5 Touch 0.4 nozzle.json"), encoding="utf-8") as file:
-            text = json.load(file)["machine_start_gcode"]
-        text = text.replace("[bed_temperature_initial_layer_single]", "60").replace(
-            "[nozzle_temperature_initial_layer]", "210") + "\nG1 X50 Y50 E1\nM104 S0\nM140 S0\n"
-        with tempfile.TemporaryDirectory() as temporary:
-            path = os.path.join(temporary, "cube.gcode")
-            with open(path, "w", encoding="utf-8") as file:
-                file.write(text)
-            assert plugin.add_marker(path)
-            with open(path, encoding="utf-8") as file:
-                lines = [line.split(";")[0].strip() for line in file]
-        sliced_file.lines = [line for line in lines if line]
-        assert sliced_file.lines.count(check.MARKER) == 1
+def sliced_file(lock=Listener.lock):
+    """The start G-code of the preset as OrcaSlicer's plugin leaves it, without comments as OctoPrint sends it. Read once:
+    several tests at the same time would change sys.path and sys.modules under each other, also load_plugin()."""
+    with lock:
+        if not hasattr(sliced_file, "lines"):
+            sliced_file.lines = read_sliced_file()
     return list(sliced_file.lines)
+
+
+def read_sliced_file():
+    folder = os.path.join(ROOT, "orcaslicer")
+    spec = importlib.util.spec_from_file_location("orca_vibration", os.path.join(folder, "vibration_check.py"))
+    plugin = importlib.util.module_from_spec(spec)
+    with mock.patch.object(sys, "path", [os.path.join(folder, "tests", "fake")] + sys.path):
+        spec.loader.exec_module(plugin)
+    with open(os.path.join(folder, "presets", "Ender 5 Touch 0.4 nozzle.json"), encoding="utf-8") as file:
+        text = json.load(file)["machine_start_gcode"]
+    text = text.replace("[bed_temperature_initial_layer_single]", "60").replace(
+        "[nozzle_temperature_initial_layer]", "210") + "\nG1 X50 Y50 E1\nM104 S0\nM140 S0\n"
+    with tempfile.TemporaryDirectory() as temporary:
+        path = os.path.join(temporary, "cube.gcode")
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(text)
+        assert plugin.add_marker(path)
+        with open(path, encoding="utf-8") as file:
+            lines = [line.split(";")[0].strip() for line in file]
+    lines = [line for line in lines if line]
+    assert lines.count(check.MARKER) == 1
+    return lines
 
 
 def good_calibration(lock=threading.Lock()):
@@ -316,6 +325,8 @@ def good_calibration(lock=threading.Lock()):
                 world.checker.start()
                 world.wait(lambda: world.checker.status()["state"] in check.RESTING, 60)
                 world.assertEqual(world.checker.status()["state"], "DONE")
+                for axis in "xy":           # for the word CURVE
+                    world.assertRegex(world.checker.status()["curve_" + axis], "^(?=.*FF)[0-9A-F]{80}$")
                 files = {}
                 for name in ("baseline.json", "values.json"):
                     with open(os.path.join(world.folder, name), "rb") as file:
@@ -450,12 +461,7 @@ class Quick(Together):
 STATES = "CLOSED ASK STARTING RUNNING STOPPING ENDED".split()
 ENDS = "DONE STOPPED FAILED NOSTART INTERRUPTED SILENT".split()
 CODES = "- NOPLUGIN NOOCTO NOPRINTER NOSENSOR HOT PRINTING UNCLEAR LOST PRINTER NOQUICK INTERNAL".split()
-SEND, MS, WIPE, CALL = (ctypes.CFUNCTYPE(None, ctypes.c_char_p), ctypes.CFUNCTYPE(ctypes.c_uint32),
-                        ctypes.CFUNCTYPE(ctypes.c_bool), ctypes.CFUNCTYPE(None))
-
-
-class Io(ctypes.Structure):             # WIFI_LINK_IO
-    _fields_ = [("ms", MS), ("send", SEND), ("wipe", WIPE)]
+CALL = ctypes.CFUNCTYPE(None)
 
 
 class Input(ctypes.Structure):          # VIBRATION_INPUT
@@ -467,31 +473,11 @@ class Result(ctypes.Structure):         # VIBRATION_RESULT
                 ("late", ctypes.c_bool)]
 
 
-ZIG = os.environ.get("ZIG") or shutil.which("zig")
-
-
-def screen_code(lock=threading.Lock()):
-    """WiFiLink.c and Vibration.c as a library. A new copy each time, because they keep their state in themselves."""
-    with lock:
-        if not hasattr(screen_code, "folder"):
-            screen_code.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-            screen_code.count = 0
-            source = os.path.join(ROOT, "tft", "WiFi")
-            target = ["-target", "x86_64-windows-gnu"] if os.name == "nt" else ["-fPIC"]
-            subprocess.run([ZIG, "cc", *target, "-shared", "-O1", "-Wall", "-Werror", "-o",
-                            os.path.join(screen_code.folder.name, "screen"),
-                            os.path.join(source, "WiFiLink.c"), os.path.join(source, "Vibration.c")], check=True)
-        screen_code.count += 1
-        path = os.path.join(screen_code.folder.name, "screen%d.dll" % screen_code.count)
-        shutil.copy(os.path.join(screen_code.folder.name, "screen"), path)
-        return ctypes.CDLL(path)
-
-
 class Screen:
     """The page "Vibration test". The C code decides, this only connects it."""
 
     def __init__(self, world):
-        self.world, self.code = world, screen_code()
+        self.world, self.code = world, screen_code.load(screen_code.VIBRATION)
         self.code.vibrationEnd.restype = ctypes.POINTER(Result)
         self.inbox, self.lock, self.stop = queue.Queue(), threading.RLock(), threading.Event()
         self.jump, self.printing, self.waiting = 0.0, False, 0
@@ -516,7 +502,7 @@ class Screen:
             self.world.service.receive(line)
 
     def free_printer(self):
-        """What freePrinter() in VibrationMenu.c does."""
+        """What freePrinter() in PageVibration.c does."""
         lines = ("M118 P2 vibration-check stop", "M496", *check.TURN_BACK, "M84 X Y")
         self.freed += 1
         self.waiting = len(lines)

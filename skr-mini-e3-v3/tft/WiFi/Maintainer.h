@@ -11,6 +11,8 @@ extern "C" {
 // and "Continue" opens the menu. The answer counts until a normal menu is open again
 bool maintainerAllowed(void (* menu)(void));
 
+bool maintainerIsOpen(void);  // "true" from the answer until a normal menu is open again
+
 void maintainerLoop(void);  // called in loopBackEnd()
 
 #ifdef __cplusplus

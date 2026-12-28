@@ -1,5 +1,9 @@
 #include "includes.h"
 #include "sim.h"
+#include "ui_glue.h"
+#include "ui_store.h"
+#include "ui.h"
+#include <io.h>  // the list of the stick
 #undef printf
 
 // the firmware and the test run in turns, as two "fibers"
@@ -60,12 +64,6 @@ void simLcdData(uint16_t color)
   if (++winX > winX1) { winX = winX0; if (++winY > winY1) winY = winY0; }
 }
 
-void lcd_frame_display(uint16_t sx, uint16_t sy, uint16_t w, uint16_t h, uint32_t addr)
-{
-  LCD_SetWindow(sx, sy, sx + w - 1, sy + h - 1);
-  for (uint32_t i = 0; i < (uint32_t) w * h; i++, addr += 2) simLcdData(flash[addr] << 8 | flash[addr + 1]);
-}
-
 bool simSavePicture(const char * name)
 {
   char path[200];
@@ -85,20 +83,20 @@ bool simSavePicture(const char * name)
 
 uint16_t simPixel(int x, int y) { return frame[y][x]; }
 
-static uint32_t spiAddr; static int spiPos;
-uint8_t W25Qxx_SPI_Read_Write_Byte(uint8_t d)
-{
-  int p = spiPos++;
-  if (p == 0) { spiAddr = 0; return 0; }
-  if (p < 4) { spiAddr = spiAddr << 8 | d; return 0; }
-  return flash[spiAddr++ & 0xFFFFFF];
-}
-void W25Qxx_SPI_CS_Set(uint8_t level) { spiPos = 0; }
+uint8_t * simFlash = flash;
+bool simFlashFull = false;                    // the power goes off: from here on nothing is written
+int simFlashPages = -1;
+void uiFlashRead(uint32_t addr, void * b, uint32_t n) { memcpy(b, flash + addr, n); uiStats.reads++; uiStats.bytes += n; }  // instead of ui_port.c
 void W25Qxx_Init(void) {}
-void W25Qxx_WritePage(uint8_t * b, uint32_t a, uint16_t n) { memcpy(flash + a, b, n); }
-void W25Qxx_WriteBuffer(uint8_t * b, uint32_t a, uint16_t n) { memcpy(flash + a, b, n); }
+void W25Qxx_WritePage(uint8_t * b, uint32_t a, uint16_t n)
+{ // like the real chip: only ones can become zeros, and a page of 256 bytes does not go over into the next one
+  if (a % 256 + n > 256) { printf("FAIL W25Qxx_WritePage over the end of a page: %06X, %u bytes\n", (unsigned) a, n); exit(1); }
+  if (simFlashPages > 0) simFlashPages--; else if (simFlashPages == 0) return;
+  if (!simFlashFull) while (n--) flash[a++] &= *b++;
+}
+void W25Qxx_WriteBuffer(uint8_t * b, uint32_t a, uint16_t n) { if (!simFlashFull) while (n--) flash[a++] &= *b++; }
 void W25Qxx_ReadBuffer(uint8_t * b, uint32_t a, uint16_t n) { memcpy(b, flash + a, n); }
-void W25Qxx_EraseSector(uint32_t a) { memset(flash + a, 0xFF, 4096); }
+void W25Qxx_EraseSector(uint32_t a) { if (!simFlashFull && simFlashPages) memset(flash + (a & ~4095u), 0xFF, 4096); }
 void W25Qxx_EraseBlock(uint32_t a) {}
 void W25Qxx_EraseBulk(void) {}
 uint32_t W25Qxx_ReadID(void) { return 0; }
@@ -132,6 +130,8 @@ static void yieldToTest(void)
   if (os_counter.ms >= runUntil) { simInTest = true; SwitchToFiber(testFiber); simInTest = false; }
 }
 
+void simWait(void) { oneMs(); yieldToTest(); }  // for the loops of the touch calibration, see run.py
+
 void Delay_init(void) {}
 void Delay_ms(uint16_t ms) { while (ms--) oneMs(); }
 void Delay_us(uint32_t us) {}
@@ -139,7 +139,8 @@ void Delay_us(uint32_t us) {}
 // called in every round of BTT's background loop: 1 ms goes by
 void USB_LoopProcess(void) { oneMs(); yieldToTest(); }
 void USB_Init(void) {}
-uint8_t USBH_USR_Inserted(void) { return 1; }
+bool simStick = true, simCard = true;
+uint8_t USBH_USR_Inserted(void) { return simStick; }
 uint8_t SD_CD_Inserted(void) { return 0; }
 
 void simRun(uint32_t ms) { runUntil = os_counter.ms + ms; SwitchToFiber(fwFiber); }
@@ -149,8 +150,8 @@ void simPress(int x, int y, int ms, int pause)
   touchX = x; touchY = y; touching = true; simRun(ms); touching = false; simRun(pause);
 }
 void simTouch(int x, int y) { simPress(x, y, 120, 400); }
-
-void simKey(int icon) { simTouch(60 + icon % 4 * 120, 100 + icon / 4 * 130); }
+void touchDown(int x, int y) { touchX = x; touchY = y; touching = true; simRun(200); }  // the finger stays
+void touchUp(void) { touching = false; simRun(400); }
 
 //
 // Serial ports
@@ -218,19 +219,28 @@ const char * portLog(int port) { char * s = portLogs[physical[port]]; return s ?
 void portLogClear(int port) { int p = physical[port]; if (portLogs[p]) memset(portLogs[p], 0, portLogLen[p]); portLogLen[p] = 0; }
 
 //
-// Files: folder "files" is the USB stick, "config.ini" is on the SD card
+// Files: folder "files" is the USB stick, folder "card" is the SD card of the screen
 //
 
 static FILE * hostFile[8];
+const char * simStickDir = "files";            // another folder of the PC is the stick now. Then its list and f_unlink() are real too
+bool simStickBad = false;                     // it is in, but it cannot be read
+static bool ownStick(void) { return strcmp(simStickDir, "files") != 0; }
+static const char * hostPath(const char * path)
+{
+  static char p[600];
+  const char * name = strchr(path, ':') ? strchr(path, ':') + 1 : path;
+  while (*name == '/') name++;
+  sprintf(p, "%s/%s", strncmp(path, "SD:", 3) ? simStickDir : "card", name);
+  return p;
+}
 static FILE * hf(FIL * f) { return hostFile[f->obj.id & 7]; }
 FRESULT f_open(FIL * f, const TCHAR * path, BYTE mode)
 {
-  char p[600];
-  const char * name = strchr(path, ':') ? strchr(path, ':') + 1 : path;
-  while (*name == '/') name++;
-  sprintf(p, "%s%s", strstr(path, "config") ? "" : "files/", name);
-  if (mode & FA_WRITE) return FR_NO_FILE;
-  FILE * h = fopen(p, "rb");
+  const char * p = hostPath(path);
+  if ((mode & FA_WRITE) && !(mode & FA_CREATE_ALWAYS)) return FR_NO_FILE;
+  if ((mode & FA_WRITE) && !simStick) return FR_NOT_READY;
+  FILE * h = fopen(p, mode & FA_WRITE ? "wb" : "rb");
   if (!h) return FR_NO_FILE;
   memset(f, 0, sizeof *f);
   for (int i = 0; i < 8; i++) if (!hostFile[i]) { hostFile[i] = h; f->obj.id = i; break; }
@@ -240,20 +250,47 @@ FRESULT f_open(FIL * f, const TCHAR * path, BYTE mode)
 FRESULT f_close(FIL * f) { if (hf(f)) fclose(hf(f)); hostFile[f->obj.id & 7] = NULL; return FR_OK; }
 FRESULT f_read(FIL * f, void * b, UINT n, UINT * br) { *br = fread(b, 1, n, hf(f)); f->fptr += *br; return FR_OK; }
 FRESULT f_lseek(FIL * f, FSIZE_t p) { fseek(hf(f), p, SEEK_SET); f->fptr = p; return FR_OK; }
-FRESULT f_write(FIL * f, const void * b, UINT n, UINT * bw) { *bw = 0; return FR_DENIED; }
+int simWriteFull = -1;
+FRESULT f_write(FIL * f, const void * b, UINT n, UINT * bw)
+{
+  if (simWriteFull >= 0) { if (n > (UINT) simWriteFull) n = simWriteFull; simWriteFull -= n; }  // like FatFs: less bytes, but FR_OK
+  *bw = fwrite(b, 1, n, hf(f)); return FR_OK;
+}
 FRESULT f_sync(FIL * f) { return FR_OK; }
-FRESULT f_unlink(const TCHAR * p) { return FR_NO_FILE; }
-FRESULT f_rename(const TCHAR * a, const TCHAR * b) { return FR_NO_FILE; }
+static bool isCopy(const TCHAR * p) { return strstr(p, "/printer-settings") != NULL; }  // only this one is really renamed and deleted
+FRESULT f_unlink(const TCHAR * p) { return (isCopy(p) || (ownStick() && !strncmp(p, "U:", 2))) && !remove(hostPath(p)) ? FR_OK : FR_NO_FILE; }
+char simRenamed[200] = "";                    // files are not really renamed, the next test needs them again
+FRESULT f_rename(const TCHAR * a, const TCHAR * b)
+{
+  char from[600];
+  if (isCopy(a)) { strcpy(from, hostPath(a)); return rename(from, hostPath(b)) ? FR_EXIST : FR_OK; }
+  snprintf(simRenamed, sizeof simRenamed, "%s > %s", a, b); return FR_OK;
+}
 FRESULT f_mkdir(const TCHAR * p) { return FR_DENIED; }
-FRESULT f_stat(const TCHAR * p, FILINFO * i) { return FR_NO_FILE; }
+FRESULT f_stat(const TCHAR * p, FILINFO * i)
+{
+  FILE * f = fopen(hostPath(p), "rb");
+  if (!f) return FR_NO_FILE;
+  fseek(f, 0, SEEK_END); i->fsize = ftell(f); i->fdate = 0x5D9C; i->ftime = 0x6A20; fclose(f);
+  return FR_OK;
+}
 FRESULT f_opendir(DIR * d, const TCHAR * p) { return FR_NO_PATH; }
 FRESULT f_closedir(DIR * d) { return FR_OK; }
 FRESULT f_readdir(DIR * d, FILINFO * i) { return FR_NO_FILE; }
 TCHAR * f_gets(TCHAR * b, int n, FIL * f) { return NULL; }
-bool mountSDCard(void) { return true; }
-bool mountUSBDisk(void) { return true; }
-bool scanPrintFilesFatFs(void) { addFile(true, "vase.gcode", NULL); addFile(true, "test.gcode", NULL); return true; }
-bool f_file_exists(const char * p) { return strstr(p, "config") != NULL; }
+bool mountSDCard(void) { return simCard; }
+bool mountUSBDisk(void) { return simStick && !simStickBad; }
+bool scanPrintFilesFatFs(void)
+{
+  char all[600]; struct _finddata_t d;
+  clearInfoFile();
+  if (!ownStick()) { addFile(true, "vase.gcode", NULL); addFile(true, "test.gcode", NULL); return true; }
+  snprintf(all, sizeof all, "%s/*", hostPath(infoFile.path));
+  intptr_t h = _findfirst(all, &d); if (h == -1) return false;
+  do { if (d.name[0] != '.') addFile(!(d.attrib & _A_SUBDIR), d.name, NULL); } while (!_findnext(h, &d));  // by name
+  _findclose(h); return true;
+}
+bool f_file_exists(const char * p) { FILE * f = fopen(hostPath(p), "rb"); if (f) fclose(f); return f != NULL; }
 bool f_dir_exists(const char * p) { return false; }
 bool f_remove_full_dir(const char * p) { return true; }
 
@@ -261,22 +298,27 @@ bool f_remove_full_dir(const char * p) { return true; }
 // Start
 //
 
+bool simAssets = true;                        // false: a new screen, nothing is in the flash chip yet
+
 static void __stdcall fwMain(void * x)
 {
-  FILE * f = fopen("flash.bin", "rb");
-  if (!f || fread(flash, 1, sizeof flash, f) < 0x700000) { printf("FAIL flash.bin\n"); exit(1); }
-  fclose(f);
+  memset(flash, 0xFF, sizeof flash);
+  if (simAssets)
+  {
+    FILE * f = fopen("card/TFT35/ui.bin", "rb");
+    if (!f || fread(flash, 1, UI_BIN_MAX, f) < 100000) { printf("FAIL card/TFT35/ui.bin\n"); exit(1); }
+    fclose(f);
+  }
 
-  initSettings();
+  // the same steps as HW_Init(), without the hardware and the touch calibration
+  readStoredPara();
   TS_CalPara[0] = TS_CalPara[4] = TS_CalPara[6] = 1;
   TS_CalPara[1] = TS_CalPara[2] = TS_CalPara[3] = TS_CalPara[5] = 0;
-  resetConfig();
-  uint32_t t = os_counter.ms;
-  if (!getConfigFromFile("config.ini") || os_counter.ms - t > 4000)  // BTT shows every wrong line for 5 s
-    printf("FAIL config.ini has a problem\n");
+  uiStart();
   initMachineSettings();
-  infoSettings.terminal_ack = 0;
-  Mode_Switch();
+  uiKnobInit();
+  LCD_SET_BRIGHTNESS(lcd_brightness[infoSettings.lcd_brightness]);
+  uiBegin();
 
   for (;;) (*infoMenu.menu[infoMenu.cur])();
 }

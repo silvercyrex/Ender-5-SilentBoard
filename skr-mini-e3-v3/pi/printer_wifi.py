@@ -5,23 +5,28 @@ Speaks the @W protocol (docs/PROTOCOL.md) on the GPIO serial port of a
 Raspberry Pi. It joins Wi-Fi networks through NetworkManager's D-Bus API,
 keeps OctoPrint from starting a print while the screen prints, passes the
 vibration calibration on to OctoPrint's plugin, and shuts the Pi down when asked.
+It also shows OctoPrint's files with their pictures and starts and deletes them.
 
 The parts are kept apart:
   1. Protocol        lines in and out, no hardware
   2. JoinLogic       what to do when joining works or fails, no hardware
   3. OctoPrint, PrintGuard   one print at a time
      Calibration     the vibration calibration in OctoPrint's plugin
-  4. Service         connects the parts and answers the screen
-  5. NetworkManager  the real Wi-Fi backend (needs Linux and python3-jeepney)
-  6. Start-up        serial port, power off, command line
+  4. Files           OctoPrint's files, their pictures (picture.py), the running print
+  5. Service         connects the parts and answers the screen
+  6. NetworkManager  the real Wi-Fi backend (needs Linux and python3-jeepney)
+  7. Start-up        serial port, power off, command line
 
-Rule for the whole file: a password, a network name or an API key is never
-logged and never part of an exception text.
+Rule for the whole file: a password, a network name, an API key or the name
+of a file is never logged and never part of an exception text.
 """
 
 import argparse
+import base64
+import binascii
 import collections
 import glob
+import hashlib
 import http.client
 import json
 import logging
@@ -34,7 +39,14 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 import uuid
+from urllib.parse import quote
+
+# "python3 -I" does not look for our other file by itself
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import picture  # noqa: E402
 
 log = logging.getLogger("printer-wifi")
 
@@ -53,6 +65,11 @@ STATE_WORDS = ("OFF", "IDLE", "JOINING", "OK", "BADPASS", "NOTFOUND",
                "NOADDR", "FAIL", "BUSY", "BYE")
 
 _SIMPLE_WORDS = (b"SCAN", b"STATUS", b"FORGET", b"BUSY", b"FREE", b"POWEROFF")
+_NUMBER = rb"(0|[1-9][0-9]{0,%d})"
+_FILE_WORDS = {word: re.compile(rb" ".join((b"",) + fields) + rb"\Z") for word, fields in {
+    b"LIVE": (), b"LIST": (_NUMBER % 2, rb"([1-4])"), b"FILE": (rb"([0-9A-F]{8})",),
+    b"PIC": (rb"([0-9A-F]{8})", rb"([SL])"), b"GET": (rb"([0-9A-F]{8})", rb"([SL])", _NUMBER % 4),
+    b"START": (rb"([0-9A-F]{8})", _NUMBER % 3), b"DELETE": (rb"([0-9A-F]{8})",), b"CURVE": (rb"([XY])",)}.items()}
 _HEX_PAIRS = re.compile(rb"(?:[0-9A-F]{2})+\Z")
 _CHECKSUM = re.compile(rb"[0-9A-F]{2}\Z")
 _PRINTABLE = re.compile(rb"[\x20-\x7E]{8,63}\Z")
@@ -85,8 +102,9 @@ def wipe(buffer):
 class Command:
     """One valid line from the screen."""
 
-    def __init__(self, word, ssid=None, password=None, wish=None):
+    def __init__(self, word, ssid=None, password=None, wish=None, args=()):
         self.word = word
+        self.args = args            # only for the words of _FILE_WORDS
         self.wish = wish            # "", "START" or "STOP", only for SHAPE
         self.ssid = ssid            # bytes, only for JOIN
         self.password = password    # Secret, or None for an open network
@@ -168,10 +186,21 @@ def parse_line(line):
             return _parse_join(*args)
         if word == b"SHAPE" and args in ([], [b"START"], [b"STOP"]):
             return Command("SHAPE", wish=b"".join(args).decode())
+        if word in _FILE_WORDS:
+            return _parse_file_word(word, body[3 + len(word):])
         return None
     finally:
         for part in [body] + args:
             wipe(part)
+
+
+def _parse_file_word(word, rest):
+    found = _FILE_WORDS[word].match(rest)
+    if not found:
+        return None
+    fields = [field.decode() for field in found.groups()]
+    # Numbers have fewer than 6 digits, an id has 8
+    return Command(word.decode(), args=tuple(int(f) if f.isdigit() and len(f) < 6 else f for f in fields))
 
 
 def _parse_join(name_hex, password_hex):
@@ -490,6 +519,23 @@ class OctoPrintError(Exception):
     """A request failed. The text never holds the key."""
 
 
+class TooLong(OctoPrintError):
+    """The answer is longer than we want to read."""
+
+
+def octoprint_state(status, text):
+    """What an answer with a state text means."""
+    if status in (0, 502, 503):
+        return DOWN
+    if status in (401, 403):
+        return DENIED
+    if status == 200 and isinstance(text, str):
+        for starts, state in _STATE_TEXTS:
+            if text.lower().startswith(starts):
+                return state
+    return UNSURE
+
+
 class OctoPrint:
     """The few calls we need from OctoPrint's local REST API."""
 
@@ -505,41 +551,41 @@ class OctoPrint:
             key = ""
         return key if re.fullmatch(r"[A-Za-z0-9_\-]{8,200}", key) else ""
 
-    def request(self, method, path, body=None, timeout=5.0):
-        """Return (status, data). Status 0 means nobody is listening."""
+    def fetch(self, method, path, body=None, timeout=5.0, limit=2000000, etag=None):
+        """Return (status, bytes, etag). Status 0 means nobody is listening, 304 that it is still the one with this etag."""
         headers = {"X-Api-Key": self._key(), "Content-Type": "application/json",
                    "X-OctoPrint-Api-Version": "2.0.0"}
+        if etag:
+            headers["If-None-Match"] = etag
         conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
         try:
             conn.request(method, path, json.dumps(body) if body is not None else None,
                          headers)
             reply = conn.getresponse()
-            raw = reply.read(2000000)
+            raw = reply.read(limit + 1)
         except ConnectionRefusedError:
-            return 0, {}
+            return 0, b"", None
         except (OSError, http.client.HTTPException) as err:
             raise OctoPrintError(type(err).__name__) from None
         finally:
             conn.close()
+        if len(raw) > limit:
+            raise TooLong("too long")
+        return reply.status, raw, reply.getheader("ETag")
+
+    def request(self, method, path, body=None, timeout=5.0):
+        """Return (status, data)."""
+        status, raw, _ = self.fetch(method, path, body, timeout)
         try:
             data = json.loads(raw) if raw else {}
         except ValueError:
             data = {}
-        return reply.status, data if isinstance(data, dict) else {}
+        return status, data if isinstance(data, dict) else {}
 
     def _connection(self, timeout):
         status, data = self.request("GET", "/api/connection", timeout=timeout)
         current = data.get("current")
-        text = current.get("state") if isinstance(current, dict) else None
-        if status in (0, 502, 503):
-            return DOWN, data
-        if status in (401, 403):
-            return DENIED, data
-        if status == 200 and isinstance(text, str):
-            for starts, state in _STATE_TEXTS:
-                if text.lower().startswith(starts):
-                    return state, data
-        return UNSURE, data
+        return octoprint_state(status, current.get("state") if isinstance(current, dict) else None), data
 
     def state(self, timeout=5.0):
         try:
@@ -706,6 +752,7 @@ class Calibration:
         self._last = None           # (time, fields) of the last good answer
         self._refused = None        # the same for a START that never got to the plugin
         self._last_problem = None
+        self._curves = {}           # axis: the last answer
 
     # -- questions from the screen ------------------------------------------
 
@@ -795,6 +842,15 @@ class Calibration:
         return [data["state"], word("axis", "[XY]"), number("percent", 1, 100),
                 number("x", 10, 9999), number("y", 10, 9999), word("code", "[A-Z]{1,12}")]
 
+    def curve(self, axis):
+        """The curve of the last full calibration, 80 hex digits, or None. The last good one if OctoPrint is slow."""
+        status, data = self._request("GET")
+        if status is not None:
+            value = data.get("curve_" + axis.lower())
+            good = status == 200 and isinstance(value, str) and re.fullmatch("[0-9A-F]{80}", value)
+            self._curves[axis] = value if good else None
+        return self._curves.get(axis)
+
     def active(self):
         """True if a calibration runs. Raises OctoPrintError if that is not known."""
         status, data = self.octoprint.request("GET", self.PATH, timeout=self.TIMEOUT)
@@ -814,7 +870,636 @@ def run_safely(function, *args):
 
 
 # --------------------------------------------------------------------------
-# 4. Service
+# 4. The files, their pictures and the running print
+# --------------------------------------------------------------------------
+
+LIST_PATH = "/api/files/local?recursive=true"
+FILE_PATH = "/api/files/local/"
+PICTURE_PATH = "/downloads/thumbs/local/"
+MAX_LIST = 4000000          # bytes. With 2 kB for each file enough for 2000 of them
+MAX_SHOWN = 999             # files
+PIECE, PIECES = 60, 4       # bytes in one PIX line, lines for one GET
+CLOCK_IS_RIGHT = "/run/systemd/timesync/synchronized"
+
+# id: what the screen knows. pictures: sizes of the slicer's pictures. material: "" if it is not known
+Entry = collections.namedtuple("Entry", "id path date size name minutes material pictures")
+# by_id: None for an id that two files have. Nobody can say which one is meant, so none of them is touched
+Shelf = collections.namedtuple("Shelf", "files by_id by_path rev")
+Job = collections.namedtuple("Job", "state word path id percent minutes time")
+
+_SLICED = re.compile(r"(.+)_([A-Z0-9]{1,6})_([0-9][0-9dhms]*)\Z", re.DOTALL)
+_PLAIN = str.maketrans("\u2010\u2011\u2012\u2013\u2014\u2212\u2018\u2019\u201c\u201d", "------''\"\"")
+
+
+def file_id(path, date, size):
+    """A file that has changed gets another one."""
+    text = "%s\n%d\n%d" % (path, date, size)
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:8].upper().replace("00000000", "00000001")
+
+
+def screen_name(text):
+    """At most 30 bytes, only letters that the screen's fonts have."""
+    name = ""
+    for char in unicodedata.normalize("NFC", text.replace("_", " ").translate(_PLAIN)):
+        if unicodedata.category(char)[0] == "C":
+            continue
+        for try_it in (char, unicodedata.normalize("NFKD", char)[0], "?"):      # as it is, or without its accent
+            if " " <= try_it <= "~" or "\u00a0" <= try_it <= "\u017f":
+                name += try_it
+                break
+    name = " ".join(name.split())
+    if len(name.encode()) > 30:
+        name = name.encode()[:27].decode("utf-8", "ignore").rstrip() + "..."
+    return name or "Print"
+
+
+def read_file_name(text):
+    """OrcaSlicer's names say everything: "Plant_pot_PLA_2h10m.gcode". Return (name, material, minutes)."""
+    name, material, minutes = re.sub(r"\.(gcode|gco|g)\Z", "", text, flags=re.IGNORECASE), "", 0
+    found = _SLICED.match(name)
+    if found:
+        name, material, length = found.groups()
+        minutes = sum(int(n) * {"d": 1440, "h": 60, "m": 1}[unit] for n, unit in re.findall("([0-9]+)([dhm])", length))
+        if not minutes and re.fullmatch("[0-9]+s", length):
+            minutes = 1
+    return screen_name(name), material, minutes
+
+
+def whole_number(value, most):
+    """An int from 0 to most, or None."""
+    good = isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < float("inf")
+    return min(int(value), most) if good else None
+
+
+def read_entry(data):
+    """One file from OctoPrint's answer, or None if it is a folder, no G-code or has a strange path."""
+    if not isinstance(data, dict) or data.get("type") != "machinecode" or data.get("origin", "local") != "local":
+        return None
+    path, date, size = data.get("path"), data.get("date"), data.get("size")
+    if not (isinstance(path, str) and isinstance(date, int) and isinstance(size, int)):
+        return None
+    if any(not part or part[0] == "." for part in path.split("/")) or \
+            any(unicodedata.category(char) in ("Cc", "Cs") for char in path):
+        return None
+    shown = data.get("display")
+    name, material, minutes = read_file_name(shown if isinstance(shown, str) and shown else path.split("/")[-1])
+    if not minutes:
+        analysis = data.get("gcodeAnalysis")
+        seconds = whole_number(analysis.get("estimatedPrintTime") if isinstance(analysis, dict) else None, 10 ** 9)
+        minutes = -(-seconds // 60) if seconds else 0
+    refs = data.get("refs")
+    sizes = [re.fullmatch("thumbnail_([0-9]{1,4})x([0-9]{1,4})", key) for key in refs] if isinstance(refs, dict) else []
+    return Entry(file_id(path, date, size), path, date, size, name, min(minutes, 9999), material,
+                 tuple(sorted(tuple(map(int, found.groups())) for found in sizes if found)))
+
+
+def read_list(data):
+    """All G-code files of OctoPrint's answer, newest first, also those in folders. Return a Shelf."""
+    entries, folders = [], [data.get("files")]
+    while folders:
+        for item in folders.pop() or ():
+            if isinstance(item, dict) and isinstance(item.get("children"), list):
+                folders.append(item["children"])
+            else:
+                entry = read_entry(item)
+                if entry:
+                    entries.append(entry)
+    return make_shelf(sorted(entries, key=lambda e: (-e.date, e.path)))
+
+
+def make_shelf(entries):
+    by_id = {}
+    for entry in entries:
+        by_id[entry.id] = None if entry.id in by_id else entry
+    shown = entries[:MAX_SHOWN]
+    text = repr([(e.id, e.name, e.minutes, e.material, e.pictures) for e in shown])
+    return Shelf(entries, by_id, {e.path: e for e in entries},
+                 hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:4].upper())
+
+
+def best_picture(sizes):
+    """The one to shrink: 300 x 300, or the smallest that is large enough, or else the largest. None: no picture."""
+    usable = sorted((s for s in sizes if 0 < min(s) and max(s) <= picture.MAX_SIDE), key=lambda s: s[0] * s[1])
+    if (300, 300) in usable:
+        return 300, 300
+    return next((s for s in usable if min(s) >= max(picture.BOXES["L"])), usable[-1] if usable else None)
+
+
+def clock_text():
+    """Day of the week and time, "31405" is Wednesday 14:05. "-" while the Pi does not know it.
+
+    The Pi has no clock of its own. Until it has asked the internet, it goes on from the moment it was switched off.
+    """
+    if not os.path.exists(CLOCK_IS_RIGHT):
+        return "-"
+    now = time.localtime()
+    return "%d%02d%02d" % (now.tm_wday + 1, now.tm_hour, now.tm_min)
+
+
+def uptime():
+    """Seconds since the Pi was switched on, or None."""
+    try:
+        with open("/proc/uptime") as file:
+            return float(file.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def stay_behind():
+    """This thread may wait for everybody else. On Linux the number counts for one thread."""
+    try:
+        os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
+    except (AttributeError, OSError):
+        pass
+
+
+class Files:
+    """Answers LIVE, LIST, FILE, PIC, GET, START, DELETE and CURVE.
+
+    LIVE, PIC and GET are answered at once, from memory. Three threads work behind them:
+      run_watch     what does OctoPrint do, is the Wi-Fi there
+      run_library   the list of files and their pictures. Slow, and nobody waits for it
+      run_worker    everything that has to be answered later
+    OctoPrint is only asked while the screen asks. A screen with an old program never does.
+    """
+
+    AWAKE = 60.0            # s to go on after the last LIVE
+    JOB_EVERY, WIFI_EVERY, LIST_EVERY = 5.0, 15.0, 10.0
+    LIST_PRINTING = 60.0    # s. A new list is work for the Pi, and a print needs it more
+    PATIENCE = 10.0         # s to repeat what we know if OctoPrint is slow
+    STARTING = 300.0        # s after the Pi was switched on in which OctoPrint may still be starting
+    FIRST = 0.15            # s to wait for OctoPrint before the first LIVE is answered
+    LIST_WAIT = 1.5         # the same before the first LIST
+    PAUSE = 0.020           # s between two lines
+    SAME_START = 60.0       # s in which a START with the same number is the same press of the button
+    START_LIMIT = 11.0      # s for all of it. The screen waits 15 s
+    BEGIN_LIMIT = 8.0       # s for OctoPrint to begin
+    LATER, SOON = 30.0, 5.0     # s until a picture is tried again that could not be loaded. SOON: the screen waits for it, 30 s
+    IN_ADVANCE = 6          # newest files whose pictures are made before somebody asks
+    KEPT = {"S": 60, "L": 6}
+
+    def __init__(self, octoprint, guard, calibration, wifi, send, clock=time.monotonic, sleep=time.sleep,
+                 clock_text=clock_text, uptime=uptime):
+        self.octoprint, self.guard, self.calibration = octoprint, guard, calibration
+        self.wifi = wifi            # function, True if the Pi is in a network. May raise BackendError
+        self.send = send            # function(word, *fields)
+        self.clock, self.sleep = clock, sleep
+        self.clock_text, self.uptime = clock_text, uptime
+        self.going_off = lambda: False      # replaced by the service: is the Pi about to shut down?
+        self.starting = False       # True while we may start a print
+        self._born = clock()
+        self._lock = threading.Lock()
+        self._watch, self._library = threading.Event(), threading.Event()     # wake the two threads
+        self._work, self._waiting = queue.Queue(), set()
+        # what run_watch has seen
+        self._asked = self._woken = None    # last LIVE, and the first one after a long silence
+        self._job = None
+        self._job_seen, self._job_due, self._wifi_due = threading.Event(), 0.0, 0.0
+        self.online = False
+        # what run_library has seen
+        self._shelf, self._etag = None, None
+        self._missed = None         # id of a print for which the list was read again
+        self._listed, self._list_time, self._list_now, self._list_asked = threading.Event(), None, False, None
+        self._pictures = collections.OrderedDict()      # (id, size): bytes, the one used last at the end
+        self._wish = None           # (id, size) the screen waits for
+        self._recent = ()           # the last 3 ids whose small picture was wanted. Soon the large one is
+        self._bad, self._later = set(), {}      # ids whose picture is broken; id: when to try again
+        self._source = None         # (id, picture.Source) of the last one, for its other size
+        self._start = None          # [id, number, answer or None, time] of the last START
+
+    def loops(self):
+        """For three threads, each with an Event that ends it."""
+        return self.run_watch, self.run_library, self.run_worker
+
+    # -- lines from the screen. Called by the thread that reads them, so never wait here -------------
+
+    def handle(self, word, args):
+        if word == "LIVE":
+            self._answer_live()
+        elif word == "PIC":
+            self.send("PIC", *args, *self._picture_state(*args))
+        elif word == "GET":
+            self._answer_get(*args)
+        elif word != "START" or self._is_new(*args):
+            with self._lock:
+                if (word, args) in self._waiting:
+                    return              # one answer is enough
+                self._waiting.add((word, args))
+            self._work.put((word, args))
+
+    def _answer_live(self):
+        now = self.clock()
+        if self._asked is None or now - self._asked > self.AWAKE:
+            # What we know is old. OctoPrint mostly answers at once
+            self._job, self._woken, self._job_due, self._wifi_due = None, now, 0.0, 0.0
+            self._job_seen.clear()
+            self._asked = now
+            self._watch.set()
+            self._library.set()
+            self._job_seen.wait(self.FIRST)
+        self._asked = now
+        self.send("LIVE", *self.live())
+
+    def live(self):
+        """The fields of the answer to LIVE."""
+        now, job, shelf = self.clock(), self._job, self._shelf
+        fields = [self.clock_text(), int(self.online), None, shelf.rev if shelf else "-", "-", 0, "-"]
+        if job is None or job.state == DOWN or now - job.time > self.PATIENCE:
+            up = self.uptime()
+            new = (now - self._born if up is None else up) < self.STARTING
+            just_asked = job is None and self._woken is not None and now - self._woken < self.PATIENCE
+            fields[2] = "STARTING" if new or just_asked else "OFF"
+        elif job.state == DENIED:
+            fields[2] = "KEY"
+        elif self.guard.held():
+            fields[2] = "HELD"
+        elif job.state in (CLOSED, CONNECTING):
+            fields[2] = "NOPRINTER"
+        elif job.state == READY:
+            fields[2] = "READY"
+        else:
+            # an id that the list does not have yet would get "no such file" for its name and its picture
+            known = job.id if shelf and job.id in shelf.by_id else "-"
+            fields[2], fields[4], fields[5] = job.word, known, job.percent
+            fields[6] = "-" if job.minutes is None else job.minutes
+        return fields
+
+    # -- OctoPrint's state ----------------------------------------------------
+
+    def run_watch(self, stop):
+        while not stop.is_set():
+            wait = [30.0]
+            run_safely(lambda: wait.append(self.look()))
+            self._watch.wait(wait[-1])
+            self._watch.clear()
+
+    def _awake(self):
+        return self._asked is not None and self.clock() - self._asked <= self.AWAKE
+
+    def look(self):
+        """Do what is due. Return the seconds until the next time."""
+        if not self._awake():
+            return 3600.0
+        if self.clock() >= self._wifi_due:
+            self._wifi_due = self.clock() + self.WIFI_EVERY
+            try:
+                self.online = bool(self.wifi())
+            except BackendError:
+                self.online = False
+        if self.clock() >= self._job_due:   # after the Wi-Fi: live() says STARTING until both are known
+            self._job_due = self.clock() + self.JOB_EVERY
+            try:
+                self._job = self.ask_job()
+            except OctoPrintError:
+                pass                # live() repeats the last one for a while
+            self._job_seen.set()
+            ident, shelf = self._job.id if self._job else None, self._shelf
+            if ident and ident != self._missed and shelf and ident not in shelf.by_id:
+                self._missed = ident        # "Upload and print": newer than our list. Read it now, once
+                self._list_again()
+        return max(0.05, min(self._job_due, self._wifi_due) - self.clock())
+
+    def wifi_changed(self):
+        self._wifi_due = 0.0
+        self._watch.set()
+
+    def ask_job(self, timeout=4.0):
+        """What OctoPrint does now. Raises OctoPrintError if it gives no clear answer."""
+        status, data = self.octoprint.request("GET", "/api/job", timeout=timeout)
+        text = data.get("state")
+        state = octoprint_state(status, text)
+        if state == UNSURE:
+            raise OctoPrintError("HTTP %d" % status)
+        if state != PRINTING:
+            return Job(state, "", None, None, 0, None, self.clock())
+        text = text.lower()
+        word = "PAUSED" if text.startswith(("pausing", "paused")) else \
+            "ENDING" if text.startswith(("cancelling", "finishing")) else "PRINTING"
+        job, progress = data.get("job"), data.get("progress")
+        file = job.get("file") if isinstance(job, dict) else None
+        file, progress = [part if isinstance(part, dict) else {} for part in (file, progress)]
+        path, date, size = file.get("path"), file.get("date"), file.get("size")
+        ident, shelf = None, self._shelf
+        if file.get("origin") != "local" or not isinstance(path, str):
+            path = None
+        elif shelf and path in shelf.by_path:
+            ident = shelf.by_path[path].id
+        elif isinstance(date, int) and isinstance(size, int):
+            ident = file_id(path, date, size)
+        seconds = whole_number(progress.get("printTimeLeft"), 599940)
+        return Job(state, word, path, ident, whole_number(progress.get("completion"), 100) or 0,
+                   None if seconds is None else -(-seconds // 60), self.clock())
+
+    # -- the list -------------------------------------------------------------
+
+    def run_library(self, stop):
+        stay_behind()
+        while not stop.is_set():
+            wait = [30.0]
+            run_safely(lambda: wait.append(self.tidy()))
+            self._library.wait(wait[-1])
+            self._library.clear()
+
+    def tidy(self):
+        """Do one thing: the list or one picture. Return the seconds until the next one."""
+        if not self._awake():
+            return 3600.0
+        if self.clock() >= self._list_due():
+            self._look_at_list()
+        wanted = self._next_picture()
+        if wanted:
+            self._make_picture(*wanted)
+            return 0.0
+        return max(0.05, self._list_due() - self.clock())
+
+    def _printing(self):
+        return self._job is not None and self._job.state == PRINTING
+
+    def _list_due(self):
+        if self._list_now or self._list_time is None:
+            return 0.0
+        wanted = self._list_asked is not None and self.clock() - self._list_asked < 30.0
+        return self._list_time + (self.LIST_PRINTING if self._printing() and not wanted else self.LIST_EVERY)
+
+    def _look_at_list(self):
+        self._list_now, self._list_time = False, self.clock()
+        try:
+            status, raw, etag = self.octoprint.fetch("GET", LIST_PATH, timeout=20.0, limit=MAX_LIST, etag=self._etag)
+        except TooLong:
+            log.warning("the list of files is too long")
+            self._shelf = self._etag = None         # "not known", and never "no files"
+            return
+        except OctoPrintError:
+            return                  # the old list is better than none
+        if status == 200:
+            try:
+                data = json.loads(raw)
+                files = data["files"]
+                if not isinstance(files, list):
+                    raise TypeError
+            except (ValueError, TypeError, KeyError):
+                return
+            self._shelf, self._etag = read_list(data), etag
+            # nothing about files that are gone
+            known = self._shelf.by_id
+            self._bad &= known.keys()
+            self._later = {ident: when for ident, when in self._later.items() if ident in known}
+        self._listed.set()
+
+    def _list_again(self):
+        self._list_now = True
+        self._library.set()
+
+    # -- pictures -------------------------------------------------------------
+
+    def _find_picture(self, ident, size):
+        with self._lock:
+            found = self._pictures.get((ident, size))
+            if found:
+                self._pictures.move_to_end((ident, size))
+            return found
+
+    def _picture_state(self, ident, size):
+        """The last three fields of a PIC line. Orders the picture if it is not there."""
+        data, shelf = self._find_picture(ident, size), self._shelf
+        entry = shelf.by_id.get(ident) if shelf else None
+        if shelf and not entry:
+            return "GONE", 0, "0"
+        if data:
+            return "READY", len(data), "%04X" % binascii.crc_hqx(data, 0xFFFF)     # that is CRC-16/CCITT-FALSE
+        if entry and (ident in self._bad or not best_picture(entry.pictures)):
+            return "NONE", 0, "0"
+        if size == "S" and ident not in self._recent:
+            self._recent = (*self._recent, ident)[-3:]
+        self._wish = ident, size
+        self._library.set()
+        return "WAIT", 0, "0"
+
+    def _answer_get(self, ident, size, offset):
+        data = self._find_picture(ident, size)
+        if not data:
+            self.send("PIC", ident, size, *self._picture_state(ident, size))
+        elif offset % PIECE == 0:
+            for start in range(offset, min(len(data), offset + PIECES * PIECE), PIECE):
+                self.send("PIX", start, base64.b64encode(data[start:start + PIECE]).decode())
+
+    def _next_picture(self):
+        """(entry, size) of the picture to make now, or None."""
+        shelf, wish = self._shelf, self._wish
+        if not shelf:
+            return None
+        order = [wish] if wish else []
+        if not self._printing():
+            newest = [e.id for e in shelf.files[:self.IN_ADVANCE]]
+            order += [(ident, "S") for ident in newest]
+            # one place stays free for a wish, or two of them would push each other out again and again
+            order += [(ident, "L") for ident in list(dict.fromkeys([*self._recent, *newest]))[:self.KEPT["L"] - 1]]
+        now = self.clock()
+        for ident, size in order:
+            entry = shelf.by_id.get(ident)
+            if (entry and (ident, size) not in self._pictures and ident not in self._bad
+                    and self._later.get(ident, 0.0) <= now and best_picture(entry.pictures)):
+                return entry, size
+        return None
+
+    def _make_picture(self, entry, size):
+        try:
+            if not self._source or self._source[0] != entry.id:
+                path = PICTURE_PATH + quote(entry.path) + "?size=%dx%d" % best_picture(entry.pictures)
+                status, png, _ = self.octoprint.fetch("GET", path, timeout=5.0, limit=picture.MAX_PNG)
+                if status != 200:
+                    raise OctoPrintError("HTTP %d" % status)
+                self._source = entry.id, picture.Source(png)
+            data = self._source[1].make(size)
+        except (TooLong, ValueError, MemoryError) as err:
+            log.info("a picture cannot be used: %s", type(err).__name__)
+            self._bad.add(entry.id)
+        except OctoPrintError:
+            self._later[entry.id] = self.clock() + (self.SOON if self._wish == (entry.id, size) else self.LATER)
+        else:
+            with self._lock:
+                self._pictures[entry.id, size] = data
+                same = [key for key in self._pictures if key[1] == size]
+                for key in same[:-self.KEPT[size]]:
+                    del self._pictures[key]
+        if self._wish == (entry.id, size):
+            self._wish = None
+
+    # -- answers that take a while ----------------------------------------------
+
+    def run_worker(self, stop):
+        while not stop.is_set():
+            self.run_one(timeout=15.0)
+
+    def run_one(self, timeout=0.0):
+        try:
+            item = self._work.get(timeout=timeout) if timeout else self._work.get_nowait()
+        except queue.Empty:
+            return False
+        if item:
+            with self._lock:
+                self._waiting.discard(item)
+            word, args = item
+            run_safely({"LIST": self._answer_list, "FILE": self._answer_file, "START": self._answer_start,
+                        "DELETE": self._answer_delete, "CURVE": self._answer_curve}[word], *args)
+        return True
+
+    def wake(self):
+        """For the end of the program."""
+        self._work.put(None)
+        self._watch.set()
+        self._library.set()
+
+    def _want_shelf(self):
+        """The list as we know it. Just after the start it is worth to wait for it a moment."""
+        self._list_asked = self.clock()
+        self._library.set()
+        if not self._shelf and self._awake():
+            self._listed.wait(self.LIST_WAIT)
+        return self._shelf
+
+    def _send_file(self, number, entry):
+        self.send("FILE", number, entry.id, entry.minutes, entry.material or "-", to_hex(entry.name.encode()))
+
+    def _answer_list(self, first, count):
+        shelf = self._want_shelf()
+        if not shelf:
+            self.send("LIST", first, 0, "-", "-")
+            return
+        shown = shelf.files[:MAX_SHOWN]
+        part = shown[first:first + count]
+        for number, entry in enumerate(part):
+            self._send_file(number, entry)
+            self.sleep(self.PAUSE)
+        self.send("LIST", first, len(part), len(shown), shelf.rev)
+
+    def _answer_file(self, ident):
+        shelf = self._want_shelf()
+        entry = shelf.by_id.get(ident) if shelf else None
+        if entry:
+            self._send_file(0, entry)
+        else:
+            self.send("FILE", 0, ident, 0, "-", "-")
+
+    def _answer_curve(self, axis):
+        self.send("CURVE", axis, self.calibration.curve(axis) or "-")
+
+    # -- start and delete -------------------------------------------------------
+
+    def _is_new(self, ident, number):
+        """False: this press of the button is known already. If its answer is known, it is given again."""
+        now = self.clock()
+        with self._lock:
+            last = self._start
+            if last and last[:2] == [ident, number] and now - last[3] < self.SAME_START:
+                last[3], answer = now, last[2]
+            else:
+                self._start = [ident, number, None, now]
+                return True
+        if answer:
+            self.send("START", ident, number, answer)
+        return False
+
+    def _answer_start(self, ident, number):
+        self.starting = True
+        answer = ["FAIL"]
+        try:
+            run_safely(lambda: answer.append(self._try(self.start, ident)))
+        finally:
+            self.starting = False
+        with self._lock:
+            if self._start and self._start[:2] == [ident, number]:
+                self._start[2] = answer[-1]
+        log.info("START: %s", answer[-1])
+        self.send("START", ident, number, answer[-1])
+
+    def _answer_delete(self, ident):
+        answer = ["FAIL"]
+        run_safely(lambda: answer.append(self._try(self.delete, ident)))
+        log.info("DELETE: %s", answer[-1])
+        self.send("DELETE", ident, answer[-1])
+
+    @staticmethod
+    def _try(function, ident):
+        try:
+            return function(ident)
+        except OctoPrintError as err:
+            log.info("OctoPrint gave no clear answer: %s", err)
+            return "FAIL"
+
+    def _same_file(self, ident, timeout):
+        """Look at OctoPrint's own entry again. Return (entry, None), or (None, the answer for the screen).
+
+        So a page that is out of date cannot start or delete another file.
+        """
+        shelf = self._want_shelf()
+        entry = shelf.by_id.get(ident) if shelf else None
+        if not entry:
+            return None, "GONE"
+        status, data = self.octoprint.request("GET", FILE_PATH + quote(entry.path), timeout=timeout)
+        now = read_entry(data) if status == 200 else None
+        if now and now.id == ident:
+            return entry, None
+        self._list_again()
+        return None, "GONE" if status in (200, 404) else self._refused(status)
+
+    @staticmethod
+    def _refused(status):
+        return {0: "NOOCTO", 401: "NOOCTO", 403: "NOOCTO", 502: "NOOCTO", 503: "NOOCTO", 404: "GONE",
+                409: "BUSY"}.get(status, "FAIL")
+
+    def start(self, ident):
+        """Start a print. Return the word for the screen. Everything is looked at again before."""
+        end = self.clock() + self.START_LIMIT
+        busy = lambda: self.guard.held() or self.going_off()
+        if busy():
+            return "BUSY"
+        entry, no = self._same_file(ident, 2.0)
+        if no:
+            return no
+        state = self.ask_job(2.0).state
+        if state != READY:
+            return {DOWN: "NOOCTO", DENIED: "NOOCTO", PRINTING: "BUSY"}.get(state, "NOPRINTER")
+        if self.calibration.active() or busy():
+            return "BUSY"
+        try:
+            status, _ = self.octoprint.request("POST", FILE_PATH + quote(entry.path),
+                                               {"command": "select", "print": True}, timeout=3.0)
+            if status != 204:
+                return self._refused(status)
+        except OctoPrintError:
+            pass                    # it may have started all the same
+        # OctoPrint says yes even if nothing happens. So look
+        end = min(end, self.clock() + self.BEGIN_LIMIT)
+        while True:
+            try:
+                job = self.ask_job(max(0.5, min(2.0, end - self.clock())))
+                if job.state == PRINTING and job.path == entry.path:
+                    self._job = job         # so that the next LIVE knows it
+                    return "OK"
+            except OctoPrintError:
+                pass
+            if self.clock() >= end:
+                return "BUSY" if self.guard.held() else "FAIL"
+            self.sleep(0.4)
+
+    def delete(self, ident):
+        entry, no = self._same_file(ident, 1.5)
+        if no:
+            return no
+        status, _ = self.octoprint.request("DELETE", FILE_PATH + quote(entry.path), timeout=2.5)
+        if status != 204:
+            return self._refused(status)
+        shelf = self._shelf
+        if shelf:
+            self._shelf = make_shelf([e for e in shelf.files if e.path != entry.path])
+        self._etag = None
+        self._list_again()
+        return "OK"
+
+
+# --------------------------------------------------------------------------
+# 5. Service
 # --------------------------------------------------------------------------
 
 class Service:
@@ -836,6 +1521,9 @@ class Service:
         self.calibration = Calibration(octoprint, guard,
                                        lambda *fields: self.send("SHAPE", *fields),
                                        clock)
+        self.files = Files(octoprint, guard, self.calibration, lambda: logic.backend.status().state == "OK",
+                           self.send, clock, sleep)
+        self.files.going_off = lambda: self._power_check or self._closing
         self.reader = LineReader()
         self._write_lock = threading.RLock()
         self._jobs = queue.Queue()
@@ -887,6 +1575,8 @@ class Service:
             self._start_power_off()
         elif word == "SHAPE":
             self.calibration.wish(command.wish)
+        elif word.encode() in _FILE_WORDS:
+            self.files.handle(word, command.args)
         else:
             self._start_job(command)
 
@@ -977,6 +1667,7 @@ class Service:
     def _report(self, word, ip, command):
         with self._write_lock:
             self._joining = False
+            self.files.wifi_changed()
             if word == "OK":
                 self._send_ok(command.ssid, ip)
             else:
@@ -984,6 +1675,7 @@ class Service:
 
     def _forget(self, command, cancel):
         self.send("STATE", self.logic.forget(), cancel=cancel)
+        self.files.wifi_changed()
         self.logic.backend.flush()
 
     # -- power off ----------------------------------------------------------
@@ -1009,6 +1701,8 @@ class Service:
             check.start()
             check.join(self.POWER_CHECK)
             state = answer[0] if answer else UNSURE
+            if self.files.starting:
+                state = "starting a print"
             # If we cannot tell whether OctoPrint prints, do not switch it off.
             if state not in (DOWN, CLOSED, CONNECTING, READY):
                 log.info("power off refused, OctoPrint is %s", state)
@@ -1027,7 +1721,7 @@ class Service:
 
 
 # --------------------------------------------------------------------------
-# 5. NetworkManager backend
+# 6. NetworkManager backend
 # --------------------------------------------------------------------------
 
 NM = "org.freedesktop.NetworkManager"
@@ -1425,7 +2119,7 @@ class NetworkManagerAttempt(Attempt):
 
 
 # --------------------------------------------------------------------------
-# 6. Start-up
+# 7. Start-up
 # --------------------------------------------------------------------------
 
 def host_name():
@@ -1551,10 +2245,24 @@ def check(octoprint, device):
         UNSURE: "gave no clear answer",
     }.get(state, "answers, state: " + state))
     if state in (CLOSED, CONNECTING, READY, PRINTING):
+        try:
+            version = str(octoprint.request("GET", "/api/version")[1].get("server"))
+            new = int(re.match(r"\d*", version)[0] or 0) >= 2
+            show("pictures", new, "OctoPrint %s" % version + ("" if new else
+                 " has none, only version 2.0 or newer. See the README, step 5"))
+        except OctoPrintError as err:
+            show("pictures", False, "OctoPrint does not tell its version: %s" % err)
         fields = Calibration(octoprint, PrintGuard(octoprint), None).ask("")
         print("     vibration check: %s" % {
             "NOPLUGIN": "not installed", "NOSENSOR": "installed, but the sensor port is off",
         }.get(fields[-1], "installed"))
+        try:
+            files = read_list(octoprint.request("GET", LIST_PATH, timeout=20.0)[1]).files
+            print("     files in OctoPrint: %d, with a picture: %d"
+                  % (len(files), sum(1 for e in files if best_picture(e.pictures))))
+        except OctoPrintError as err:
+            print("     files in OctoPrint: %s" % err)
+    print("     clock: %s" % ("right" if clock_text() != "-" else "not known yet, so the screen shows none"))
     return 0 if good else 1
 
 
@@ -1585,6 +2293,7 @@ def main():
     threads = [threading.Thread(target=service.run_worker, args=(stop,), daemon=True),
                threading.Thread(target=guard.run, args=(stop,), daemon=True),
                threading.Thread(target=service.calibration.run, args=(stop,), daemon=True)]
+    threads += [threading.Thread(target=work, args=(stop,), daemon=True) for work in service.files.loops()]
     for thread in threads:
         thread.start()
     log.info("ready")
@@ -1592,6 +2301,7 @@ def main():
         service.receive(port.read())
     service.stop_worker()
     service.calibration.wake()
+    service.files.wake()
     guard.wake()
     for thread in threads:
         thread.join(3.0)

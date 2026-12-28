@@ -1,5 +1,9 @@
 #include "PrintGuard.h"
 #include "includes.h"
+#include "ui_glue.h"
+#include "ui_kit.h"
+#include "ui_prefs.h"
+#include "ui_printer.h"
 
 static uint32_t tempTime = 0;
 static bool tempKnown = false;
@@ -32,6 +36,7 @@ static float lastPos[TOTAL_AXIS];
 static uint32_t posTime = 0;
 static uint32_t stillTime = 0;       // how long the print from the Pi has not moved
 static bool posKnown = false;
+static bool stuckAsked = false;      // the question about the print that stands still is about the one that runs now
 
 static bool queueIsDone(void)
 {
@@ -61,18 +66,51 @@ bool printGuardPrinterWorks(void)
 }
 
 //
+// "Is it still printing?"
+//
+
+static void endStuckPrint(void)
+{
+  bool same = stuckAsked && isPrintingFromRemoteHost() && !stopping;
+
+  stuckAsked = false;
+  if (same) abortPrint();
+}
+
+static void waitForStuck(void) { stuckAsked = false; }
+
+// it goes on, or it has ended: an answer now could end the next print
+static void forgetStuck(void)
+{
+  stillTime = 0;
+  if (!stuckAsked) return;
+
+  stuckAsked = false;
+  uiAskDrop(endStuckPrint);
+}
+
+void printGuardRemoteStarted(void)
+{
+  forgetStuck();
+  longMotorTime = false;  // OctoPrint's script sets its own time
+}
+
+//
 // Stop
 //
 
 void printGuardStopBegin(void)
 {
   stopping = true;
-  stillTime = 0;  // no question about a dead host while it is being stopped
+  forgetStuck();  // no question about a dead host while it is being stopped
 }
+
+bool printGuardStops(void) { return stopping; }
 
 void printGuardStopEnd(void)
 {
   stopping = false;
+  uiStopOver();
 }
 
 void printGuardForceStop(void)
@@ -90,17 +128,17 @@ void printGuardForceStop(void)
     mustStoreCmd("M104 S0\n");
     mustStoreCmd("M140 S0\n");
     mustStoreCmd("M107\n");
-    mustStoreCmd("M84 S%d\n", NORMAL_MOTOR_SEC);  // OctoPrint's start script has set a long time
+    mustStoreCmd("M84 S%d\n", uiMotorSeconds());  // OctoPrint's start script has set a long time
     mustStoreCmd("M496\n");                      // it may have died in the middle of a vibration check, see below
   }
 
   if (remote && !printerBusy)
   {
-    popupReminder(DIALOG_TYPE_ALERT, "Print stopped", "The Wi-Fi part stopped\nanswering. Print stopped.");
+    popupReminder(DIALOG_TYPE_ALERT, "Print stopped", "The Wi-Fi part does not answer any more.");
   }
   else
   {
-    popupReminder(DIALOG_TYPE_ALERT, "Print stopped", "Print stopped. The printer\nstill finishes its last step.");
+    popupReminder(DIALOG_TYPE_ALERT, "Print stopped", "The printer still finishes its last step.");
   }
 }
 
@@ -200,6 +238,12 @@ void printGuardOwnTarget(uint8_t index, int16_t temp)
     pausedBed = temp;
   else if (index == heatGetCurrentHotend())
     pausedNozzle = temp;
+}
+
+void printGuardPausedTargets(int16_t * nozzle, int16_t * bed)
+{
+  *nozzle = pausedNozzle;
+  *bed = pausedBed;
 }
 
 void printGuardPaused(void)
@@ -350,7 +394,7 @@ void printGuardPositionSeen(void)
     printGuardBusySeen();
 
   if (moved || heating || isPaused() || !isPrintingFromRemoteHost())
-    stillTime = 0;
+    forgetStuck();
   else if (inTime)
     stillTime += now - posTime;
 
@@ -364,7 +408,7 @@ static void checkRemotePrint(void)
 
   if (!isPrintingFromRemoteHost() || stopping)
   {
-    stillTime = 0;
+    forgetStuck();
     return;
   }
 
@@ -378,8 +422,9 @@ static void checkRemotePrint(void)
   if (stillTime >= STILL_TIMEOUT_MS)
   {
     stillTime = 0;  // ask again after the same time
-    popupDialog(DIALOG_TYPE_ALERT, "Is it still printing?", "The printer has not moved for\n5 minutes. The Wi-Fi part may\nhave stopped. End this print?",
-                "End print", "Wait", abortPrint, NULL, NULL);
+    stuckAsked = true;
+    uiAskLater(&(UI_ASK) {"Is it still printing?", "The printer has not moved for 5 minutes. The Wi-Fi part may have stopped. End this print?",
+                          "End print", NULL, "Wait", UI_REDBUTTON, I_WARN_38}, endStuckPrint, waitForStuck);
   }
 }
 
@@ -391,7 +436,13 @@ void printGuardLoop(void)
   if (resuming && (!isPrinting() || queueIsDone()))
     resuming = false;
 
-  if (longMotorTime && !refusing && (!isPrinting() || !isPaused()) && storeCmd("M84 S%d\n", NORMAL_MOTOR_SEC))
+  // a wizard with a job: the person then turns a screw or pushes paper, longer than the 2 minutes after which Marlin releases the motors
+  bool wizard = uiWizardOpen();
+
+  if (wizard && uiJobRuns() && !isPrinting() && !longMotorTime && storeCmd("M84 S%d\n", PAUSE_MOTOR_SEC))
+    longMotorTime = true;
+
+  if (longMotorTime && !refusing && !wizard && (!isPrinting() || !isPaused()) && storeCmd("M84 S%d\n", uiMotorSeconds()))
     longMotorTime = false;
 
   checkRefusal();

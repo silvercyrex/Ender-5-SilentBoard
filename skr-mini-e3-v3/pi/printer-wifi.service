@@ -1,5 +1,5 @@
 [Unit]
-Description=Wi-Fi setup from the printer's touch screen
+Description=Wi-Fi, files and pictures for the printer's touch screen
 Documentation=file:/opt/printer-wifi/README.md
 After=dbus.service NetworkManager.service
 Wants=NetworkManager.service

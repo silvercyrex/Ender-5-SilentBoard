@@ -50,6 +50,33 @@ def check(base, modes, late=0.01, fans=(), side=SIDE, down=DOWN, noise=0.01, see
     return quick.check(base, samples, sweep, start, *quick.rest(calm))
 
 
+class Curve(unittest.TestCase):
+    """What the touch screen draws after a full calibration."""
+
+    def heights(self, *modes):
+        curve = calibrated(modes)[1]["curve"]
+        self.assertRegex(curve, "^[0-9A-F]{80}$")
+        return list(bytes.fromhex(curve))
+
+    def test_the_peak_is_at_its_frequency(self):
+        for frequency, damping in ((25, 0.06), (38, 0.08), (45, 0.03), (52, 0.06), (90, 0.05)):
+            heights = self.heights((frequency, damping))
+            top = heights.index(255)
+            self.assertAlmostEqual(15 + top * 105 / 39, frequency, delta=1.5)
+            self.assertIn(heights.count(255), (1, 2))       # two if the peak is between two of the 40
+            self.assertTrue(all(a <= b + 3 for a, b in zip(heights[:top], heights[1:top + 1])))
+            self.assertTrue(all(a >= b - 3 for a, b in zip(heights[top:], heights[top + 1:])))
+            self.assertAlmostEqual(heights[0] / 255, 2 * damping / (1 - (15 / frequency) ** 2), delta=0.05)
+
+    def test_missing_samples_and_nothing(self):
+        response = lambda size, coverage: type("R", (), {"freq": [15 + n / 10 for n in range(1051)],  # noqa: E731
+                                                         "size": [size] * 1051, "coverage": coverage})
+        gap = [0.0 if 400 < n < 600 else 1.0 for n in range(1051)]
+        self.assertEqual(quick.heights(response(2.5, gap)), "FF" * 40)
+        self.assertEqual(quick.heights(response(0.0, gap)), "")
+        self.assertEqual(quick.heights(response(1.0, [0.0] * 1051)), "")
+
+
 class Clear(unittest.TestCase):
     def verdict(self, result, verdict, frequency, damping):
         self.assertEqual((result.verdict, result.note), (verdict, ""))

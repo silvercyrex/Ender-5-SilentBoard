@@ -44,6 +44,8 @@ DAMPING = 0.010, 0.35
 
 AGAIN = "Run a full calibration."
 
+HEIGHTS, FROM, TO = 40, 15.0, 120.0     # the curve on the touch screen, docs/PROTOCOL.md, CURVE
+
 
 def simple(base):
     """False: this axis does not swing like a simple spring. The check will often be unclear, now and later."""
@@ -104,8 +106,25 @@ def angle(a, b):
     return math.degrees(math.acos(max(-1.0, min(1.0, sum(p * q for p, q in zip(a, b)) / size)))) if size else 180.0
 
 
+def heights(response):
+    """The measured curve for the touch screen: 80 hex digits, 40 heights in equal steps of frequency. FF is the highest.
+
+    Each one is the highest point around its frequency, so that a narrow resonance does not get lost between two.
+    """
+    step = (TO - FROM) / (HEIGHTS - 1)
+    found = [0.0] * HEIGHTS
+    for f, size, coverage in zip(response.freq, response.size, response.coverage):
+        place = round((f - FROM) / step)
+        if 0 <= place < HEIGHTS and coverage >= 0.5:
+            found[place] = max(found[place], size)
+    for i in range(1, HEIGHTS):             # where samples are missing, go on as before
+        found[i] = found[i] or found[i - 1]
+    top = max(found)
+    return "".join("%02X" % round(255 * v / top) for v in found) if top else ""
+
+
 def reference(result, samples, start, gravity):
-    """What the quick check needs from a full calibration. result: from analysis.analyze()."""
+    """What the quick check needs from a full calibration, and the curve. result: from analysis.analyze()."""
     sweep, model, fit = result.sweep, result.model, result.fit
     points, _ = listen(samples, sweep, start + result.delay)
     low, high = LOWER * fit.frequency, UPPER * fit.frequency
@@ -122,7 +141,7 @@ def reference(result, samples, start, gravity):
         "springs": [[s.natural, s.damping, s.share] for s in result.springs], "stiff": model.stiff,
         "error": math.sqrt(sum(misses) / max(1, len(misses))), "direction": list(direction), "pattern": swing,
         "gravity": list(gravity), "accel": sweep.accel, "correction": sweep.correction,
-        "steps_per_mm": sweep.steps_per_mm}
+        "steps_per_mm": sweep.steps_per_mm, "curve": heights(result.response)}
 
 
 class Verdict:

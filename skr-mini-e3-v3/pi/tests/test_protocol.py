@@ -21,8 +21,12 @@ class Lines(unittest.TestCase):
         path = os.path.join(os.path.dirname(__file__), "..", "..", "docs", "PROTOCOL.md")
         with open(path, encoding="utf-8") as file:
             examples = [l.strip() for l in file if l.startswith("@W ")]
-        self.assertGreaterEqual(len(examples), 2)
+        self.assertGreaterEqual(len(examples), 5)
         for example in examples:
+            words = example[3:-3].split()
+            if words[0] == "LIVE" and len(words) > 1:       # that is an answer
+                self.assertEqual(pw.build_line(*words).decode(), example + "\n")
+                continue
             self.assertIsNotNone(parse(example.encode() + b"\n")[0], example)
 
     def test_all_simple_words(self):
@@ -33,6 +37,21 @@ class Lines(unittest.TestCase):
         for text, wish in (("SHAPE", ""), ("SHAPE START", "START"), ("SHAPE STOP", "STOP")):
             command, = parse(line(text))
             self.assertEqual((command.word, command.wish), ("SHAPE", wish))
+
+    def test_files_and_pictures(self):
+        for text, args in {
+                "LIVE": (), "LIST 0 1": (0, 1), "LIST 999 4": (999, 4), "FILE 1A2B3C4D": ("1A2B3C4D",),
+                "PIC 12345678 S": ("12345678", "S"), "GET 00012345 L 13200": ("00012345", "L", 13200),
+                "START FFFFFFFF 9999": ("FFFFFFFF", 9999), "DELETE 00000000": ("00000000",), "CURVE X": ("X",),
+                "CURVE Y": ("Y",)}.items():
+            command, = parse(line(text))
+            self.assertEqual((command.word, command.args), (text.split()[0], args))
+        for text in ("LIVE ", "LIVE 1", "LIST", "LIST 0", "LIST 0 0", "LIST 0 5", "LIST 1000 1", "LIST 00 1", "LIST -1 1",
+                     "LIST 0 1 ", "LIST  0 1", "FILE", "FILE 1a2b3c4d", "FILE 1A2B3C4", "FILE 1A2B3C4DE", "FILE 1A2B3C4D 1",
+                     "PIC 1A2B3C4D", "PIC 1A2B3C4D M", "PIC 1A2B3C4D s", "GET 1A2B3C4D S", "GET 1A2B3C4D S 060",
+                     "GET 1A2B3C4D S 100000", "START 1A2B3C4D", "START 1A2B3C4D 10000", "START ../../etc 1", "START 1A2B3C4D +1",
+                     "DELETE", "DELETE a.gcode", "DELETE 1A2B3C4D 1", "CURVE", "CURVE Z", "CURVE XY", "PIX 0 AAAA"):
+            self.assertEqual(parse(line(text)), [None], text)
 
     def test_carriage_return_is_ignored(self):
         self.assertEqual(parse(b"@W HELLO 1*64\r\n")[0].word, "HELLO")

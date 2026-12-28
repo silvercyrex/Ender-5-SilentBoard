@@ -1,0 +1,15 @@
+options in options.json            117
+  as rows of the settings table    38  (78 rows, one for each axis or part)
+  as a row with an arrow           35  (48 rows)
+  as a button, line or page        39
+  not shown, with a reason         5  (nozzle_clean, mesh_pattern, endstops_on, card_print, end_loops)
+options switched on by this design 2  (m710, m210), 7 rows
+values of the screen itself        39 rows
+pages 68, deepest level 3, tiles: HELPER 8, BED 8, SETTINGS 8, SYSTEM 8
+G and M functions in firmware.elf  125: with a place 101, with a reason 24, lost 0
+letters read by those functions    223: 158 with a place or reason in PARAMS, the others in rows
+keys of config.ini                 126: 25 as rows, 101 with a place or reason in KEYS
+pages of rows: ADJUST2 2, BRIGHT 1, SENSOR 3, MAPTOOLS 2, MAPSET 1, HEIGHT 1, SHAPE 2, S_HEAT 5, S_FIL 4, S_SPEED 5, S_AXES 4, S_MOTOR 3, CHOP 4, S_PRINT 4, SAVE 2, CARD 1, SCREEN 4, CABLE 2, RESTART 2
+layouts: 80 drawings of 32 pages, 679 texts and buttons, problems 0
+per page: PRINT 2, ADJUST 1, ADJUST2 4, STOPASK 1, DONE 1, WARMUP 2, FILMOVE 3, MAP 2, SCREWS 2, SENSOR 5, MESHTEST 1, POINTS 2, SLOTS 1, MAPTOOLS 7, MAPSET 3, HEIGHT 2, SHAPE 5, MOVE 7, HEAT 2, TUNE 2, S_HEAT 7, S_FIL 9, S_SPEED 9, S_AXES 8, S_MOTOR 3, CHOP 1, OWN 2, SAVE 5, ABOUT 1, STATS 2, SWITCHES 1, CARD 3, TERMINAL 2, RESTART 6
+problems 0

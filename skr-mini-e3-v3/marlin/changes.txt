@@ -6,6 +6,8 @@
 # apply.py stops if an option no longer exists, for example after a Marlin update.
 
 [Configuration.h]
+# Name of the printer with its board. The screen writes it into a copy of the settings and sees from it if a copy is of another board
+set CUSTOM_MACHINE_NAME "Ender-5 SKR Mini E3 V3.0"
 # Board and ports: port 2 is the "TFT" connector, -1 is USB (Raspberry Pi)
 set MOTHERBOARD BOARD_BTT_SKR_MINI_E3_V3_0
 set SERIAL_PORT 2
@@ -22,6 +24,8 @@ set INVERT_Z_DIR true
 set INVERT_E0_DIR true
 # Parking needs a new homing once the motors were off, because somebody may have moved the head
 on  HOME_AFTER_DEACTIVATE
+# M210: homing speed, from the touch screen
+on  EDITABLE_HOMING_FEEDRATE
 # On this board the BLTouch can miss when the motor interrupt takes too long (Marlin issue 24351)
 off S_CURVE_ACCELERATION
 set Z_PROBE_FEEDRATE_FAST (3*60)
@@ -51,6 +55,8 @@ set E0_AUTO_FAN_PIN FAN1_PIN
 on  USE_CONTROLLER_FAN
 set CONTROLLER_FAN_PIN FAN2_PIN
 on  CONTROLLER_FAN_IGNORE_Z
+# M710: speed of that fan, from the touch screen
+on  CONTROLLER_FAN_EDITABLE
 # For the BLTouch, see S_CURVE_ACCELERATION
 off ADAPTIVE_STEP_SMOOTHING
 # Quiet mode on the extruder driver can lose steps with Linear Advance
@@ -65,6 +71,8 @@ on  M115_GEOMETRY_REPORT
 on  M114_DETAIL
 on  REPORT_FAN_CHANGE
 on  M73_REPORT
+# Also for a print from the Pi, not only for one from the card
+off M73_REPORT_SD_ONLY
 set SERIAL_FLOAT_PRECISION 4
 # The board's own card slot, never offered to the Pi as a USB drive
 set SDCARD_CONNECTION ONBOARD

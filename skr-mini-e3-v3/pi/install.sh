@@ -284,6 +284,7 @@ RuntimeMaxUse=16M" "keep system logs in RAM"
 set_service() {
   local name
   put_file "$HERE/printer_wifi.py" "$TARGET/printer_wifi.py" 0755
+  put_file "$HERE/picture.py" "$TARGET/picture.py" 0644
   put_file "$HERE/README.md" "$TARGET/README.md" 0644
   for name in load_settings.py settings.json printer_profile.json \
               scripts/beforePrintStarted scripts/afterPrintPaused \

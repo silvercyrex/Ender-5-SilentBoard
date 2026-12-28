@@ -1,0 +1,26 @@
+FILES FOR THE PRINTER (Ender 5, SKR Mini E3 V3.0, screen TFT35-E3 V3.0, Raspberry Pi 3A+)
+
+These programs have never run on a real printer. The first start is a test: follow
+docs/FIRST-START.md of the project, with a hand near the power switch.
+
+Is there already a version of this project on the printer? First copy its settings to a
+USB stick: chapter "Update later" in FIRST-START.md. The update sets them back to factory values.
+
+You need two SD cards or microSD cards with adapter: 8 to 32 GB, formatted as FAT32, empty.
+
+Folder    Where it goes
+-------   ---------------------------------------------------------------------------------
+Printer   Copy firmware.bin to a microSD card. Put it into the slot of the printer board.
+Screen    Copy ALL of it to an SD card: the .bin file, config.ini and the folder TFT35.
+          Put it into the slot of the screen. The .bin and TFT35\ui.bin belong together,
+          never copy only one of them.
+Pi        Copy it to the Raspberry Pi with these two commands, from inside the folder Pi:
+              ssh pi@ender5.local rm -rf printer-pi
+              scp -r printer-pi pi@ender5.local:
+          This takes the place of step 3 in pi/README.md. Then go on there with step 4.
+
+Each file or folder must lie directly on the card, not inside of "Printer" or "Screen".
+Put the cards in only while the printer is switched off.
+
+The folder Licences goes onto no card.
+The settings for OrcaSlicer and the check box "Quick vibration check" are in the folder orcaslicer.

@@ -28,6 +28,27 @@ class Full(Rig):
         self.assertEqual(self.checker.status()["x"], None)
         self.assertFalse(os.path.exists(self.checker.files.baseline))
 
+    def test_curves(self):
+        """The screen draws them. A damaged file or one from before must do no harm."""
+        path, digits = self.checker.files.baseline, "0123456789ABCDEF" * 5
+        for number, (text, wanted) in enumerate((
+                ('{"axes": {"X": {"curve": "%s"}, "Y": {"curve": "%s"}}}' % (digits, digits[::-1]), (digits, digits[::-1])),
+                ('{"axes": {"X": {"frequency": 45}, "Y": {"curve": "%s"}}}' % digits, ("", digits)),
+                ('{"axes": {"X": {"curve": "0G"}, "Y": {"curve": 5}}}', ("", "")), ('{"axes": [1]}', ("", "")),
+                ('[]', ("", "")), ('{"axes"', ("", "")), ('{"axes": {"X": 7}}', ("", "")))):
+            with open(path, "w") as file:
+                file.write(text)
+            os.utime(path, (number + 1, number + 1))
+            status = self.checker.status()
+            self.assertEqual((status["curve_x"], status["curve_y"]), wanted, text)
+        with open(path, "w") as file:
+            file.write('{"axes": {"X": {"curve": "%s"}}}' % digits)
+        with mock.patch.object(check.json, "load", side_effect=AssertionError):
+            os.utime(path, (7, 7))
+            self.checker.status()               # not read again: the file has the same time
+        os.remove(path)
+        self.assertEqual(self.checker.status()["curve_x"], "")
+
     def phase(self):
         status = self.checker.status()      # one look: state and axis must belong together
         return status["state"], status["axis"]
@@ -42,7 +63,7 @@ class Full(Rig):
 
     def test_good(self):
         self.assertEqual(self.checker.status(), {"state": "IDLE", "axis": "-", "percent": 0, "code": "", "text": "",
-                                                 "x": None, "y": None})
+                                                 "x": None, "y": None, "curve_x": "", "curve_y": ""})
         self.assertEqual(self.checker.start()["state"], "HOMING")
         self.assertEqual(self.checker.start()["state"], "HOMING")       # a second START changes nothing
         seen = []
@@ -200,7 +221,7 @@ class Full(Rig):
                 self.assertFalse(self.marlin.homed)
 
     def test_stop_comes_over_the_printer(self):
-        """The wires between screen and Pi are dead. The screen does what freePrinter() in VibrationMenu.c does."""
+        """The wires between screen and Pi are dead. The screen does what freePrinter() in PageVibration.c does."""
         for moment, sweeps in (("homing X", 1), ("shaking X", 1), ("thinking X", 1),
                                ("homing Y", 2), ("shaking Y", 2), ("thinking Y", 2)):
             with self.subTest(moment):

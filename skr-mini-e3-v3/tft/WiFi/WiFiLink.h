@@ -188,6 +188,14 @@ bool wifiLinkValidName(const char * name);
 bool wifiLinkValidPassword(const char * password);
 void wifiLinkErase(void * data, uint16_t len);        // clear memory, never optimized away
 
+// for PiLink.c, the other words on the same wire
+uint32_t wifiLinkMs(void);
+void wifiLinkSend(const char * words);                // adds "@W " and the checksum
+uint32_t wifiLinkHeard(void);                         // when the last good line came
+bool wifiLinkIsBusy(void);                            // what wifiLinkSetBusy() told
+bool wifiLinkNumber(const char * s, uint16_t max, uint16_t * value);
+bool wifiLinkHex(const char * s, uint8_t * byte);     // two digits, uppercase
+
 #ifdef __cplusplus
 }
 #endif

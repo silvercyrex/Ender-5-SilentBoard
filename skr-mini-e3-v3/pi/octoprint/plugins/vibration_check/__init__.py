@@ -62,7 +62,7 @@ class VibrationCheckPlugin(octoprint.plugin.SimpleApiPlugin, octoprint.plugin.Sh
 
 
 __plugin_name__ = "Vibration Check"
-__plugin_version__ = "1.0.0"
+__plugin_version__ = "1.1.0"
 __plugin_description__ = "Checks the vibrations before a print and calibrates input shaping (Marlin M593)"
 __plugin_author__ = "Ender 5 project"
 __plugin_license__ = "GPLv3"

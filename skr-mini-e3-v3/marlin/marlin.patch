@@ -224,3 +224,127 @@ index c92fadd..3720aea 100644
  }
  
  float ResonanceGenerator::calc_next_pos() {
+diff --git a/Marlin/src/MarlinCore.cpp b/Marlin/src/MarlinCore.cpp
+index 8ef10bc..b64458b 100644
+--- a/Marlin/src/MarlinCore.cpp
++++ b/Marlin/src/MarlinCore.cpp
+@@ -311,6 +311,7 @@ MarlinState Marlin::state = MF_INITIALIZING;
+ 
+ // For M109 and M190, this flag may be cleared (by M108) to exit the wait loop
+ bool Marlin::wait_for_heatup = false;
++bool Marlin::user_stop; // = false
+ 
+ #if !HAS_MEDIA
+   CardReader card; // Stub instance with "no media" methods
+diff --git a/Marlin/src/MarlinCore.h b/Marlin/src/MarlinCore.h
+index 3548298..4664d3d 100644
+--- a/Marlin/src/MarlinCore.h
++++ b/Marlin/src/MarlinCore.h
+@@ -89,7 +89,8 @@ public:
+   static bool is_heating() { return wait_for_heatup; }
+   static void heatup_start() { wait_for_heatup = true; }
+   static void heatup_done() { wait_for_heatup = false; }
+-  static void end_waiting() { TERN_(HAS_RESUME_CONTINUE, wait_for_user =) wait_for_heatup = false; }
++  static bool user_stop;    // M108 came. Long commands clear it at their start and end when it is set
++  static void end_waiting() { TERN_(HAS_RESUME_CONTINUE, wait_for_user =) wait_for_heatup = false; user_stop = true; }
+ 
+   // Shared function for M42 / M43
+   static bool pin_is_protected(const pin_t pin);
+diff --git a/Marlin/src/feature/bedlevel/ubl/ubl_G29.cpp b/Marlin/src/feature/bedlevel/ubl/ubl_G29.cpp
+index 95a4011..189a086 100644
+--- a/Marlin/src/feature/bedlevel/ubl/ubl_G29.cpp
++++ b/Marlin/src/feature/bedlevel/ubl/ubl_G29.cpp
+@@ -851,6 +851,7 @@ void unified_bed_leveling::adjust_mesh_to_mean(const bool cflag, const float off
+ 
+     mesh_index_pair best;
+     TERN_(EXTENSIBLE_UI, ExtUI::onMeshUpdate(best.pos, ExtUI::G29_START));
++    marlin.user_stop = false;
+     do {
+       if (do_ubl_mesh_map) display_map(param.T_map_type);
+ 
+@@ -879,6 +880,13 @@ void unified_bed_leveling::adjust_mesh_to_mean(const bool cflag, const float off
+         #define HUGE_VALF __FLT_MAX__
+       #endif
+ 
++      if (marlin.user_stop) {   // M108 from the touch screen
++        SERIAL_ECHOLNPGM("Mesh only partially populated.");
++        GRID_LOOP(x, y) if (z_values[x][y] == HUGE_VALF) z_values[x][y] = NAN;
++        probe.stow();
++        return restore_ubl_active_state();
++      }
++
+       best = do_furthest // Points with valid data or HUGE_VALF are skipped
+         ? find_furthest_invalid_mesh_point()
+         : find_closest_mesh_point_of_type(INVALID, nearby, true);
+diff --git a/Marlin/src/gcode/bedlevel/G26.cpp b/Marlin/src/gcode/bedlevel/G26.cpp
+index dab99c3..420f4f1 100644
+--- a/Marlin/src/gcode/bedlevel/G26.cpp
++++ b/Marlin/src/gcode/bedlevel/G26.cpp
+@@ -693,6 +693,7 @@ void GcodeSuite::G26() {
+   move_to(motion.destination, g26.ooze_amount);
+ 
+   TERN_(HAS_MARLINUI_MENU, ui.capture());
++  marlin.user_stop = false;
+ 
+   #if DISABLED(ARC_SUPPORT)
+ 
+@@ -788,7 +789,7 @@ void GcodeSuite::G26() {
+           motion.destination = motion.position;
+         }
+ 
+-        if (TERN0(HAS_MARLINUI_MENU, user_canceled())) goto LEAVE; // Check if the user wants to stop the Mesh Validation
++        if (marlin.user_stop || TERN0(HAS_MARLINUI_MENU, user_canceled())) goto LEAVE; // Check if the user wants to stop the Mesh Validation
+ 
+       #else // !ARC_SUPPORT
+ 
+@@ -812,7 +813,7 @@ void GcodeSuite::G26() {
+ 
+         for (int8_t ind = start_ind; ind <= end_ind; ind++) {
+ 
+-          if (TERN0(HAS_MARLINUI_MENU, user_canceled())) goto LEAVE; // Check if the user wants to stop the Mesh Validation
++          if (marlin.user_stop || TERN0(HAS_MARLINUI_MENU, user_canceled())) goto LEAVE; // Check if the user wants to stop the Mesh Validation
+ 
+           xyz_float_t p = { circle.x + _COS(ind    ), circle.y + _SIN(ind    ), g26.layer_height },
+                       q = { circle.x + _COS(ind + 1), circle.y + _SIN(ind + 1), g26.layer_height };
+@@ -839,7 +840,7 @@ void GcodeSuite::G26() {
+       g26.connect_neighbor_with_line(location.pos,  0,  1);
+       planner.synchronize();
+       TERN_(EXTENSIBLE_UI, ExtUI::onMeshUpdate(location.pos, ExtUI::G26_POINT_FINISH));
+-      if (TERN0(HAS_MARLINUI_MENU, user_canceled())) goto LEAVE;
++      if (marlin.user_stop || TERN0(HAS_MARLINUI_MENU, user_canceled())) goto LEAVE;
+     }
+ 
+     SERIAL_FLUSH(); // Prevent host M105 buffer overrun.
+diff --git a/Marlin/src/gcode/feature/cancel/M486.cpp b/Marlin/src/gcode/feature/cancel/M486.cpp
+index 6965074..4704b57 100644
+--- a/Marlin/src/gcode/feature/cancel/M486.cpp
++++ b/Marlin/src/gcode/feature/cancel/M486.cpp
+@@ -40,7 +40,15 @@
+ void GcodeSuite::M486() {
+ 
+   // Slicers send 'M486 A<name>' to name an object. Ignore it, or a 'C' in the name would cancel the object.
+-  if (parser.seen_test('A')) return;
++  // Tell every port, so the touch screen can show the names.
++  if (parser.seen_test('A')) {
++    const char * const name = strchr(parser.command_ptr, 'A');
++    if (name) {
++      PORT_REDIRECT(SerialMask::All);
++      SERIAL_ECHOLNPGM("Part ", cancelable.state.active_object, " ", name + 1);
++    }
++    return;
++  }
+ 
+   if (parser.seen('T')) {
+     cancelable.reset();
+diff --git a/Marlin/src/gcode/lcd/M73.cpp b/Marlin/src/gcode/lcd/M73.cpp
+index a5772fd..f00f951 100644
+--- a/Marlin/src/gcode/lcd/M73.cpp
++++ b/Marlin/src/gcode/lcd/M73.cpp
+@@ -72,6 +72,7 @@ void GcodeSuite::M73() {
+ 
+   #if ENABLED(M73_REPORT)
+     if (TERN1(M73_REPORT_SD_ONLY, card.isStillPrinting())) {
++      PORT_REDIRECT(SerialMask::All); // Tell the touch screen too, whoever is printing
+       SERIAL_ECHO_START();
+       SERIAL_ECHOPGM(" M73");
+       #if ENABLED(SET_PROGRESS_PERCENT)

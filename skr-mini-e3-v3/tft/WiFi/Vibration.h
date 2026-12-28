@@ -65,9 +65,7 @@ bool vibrationInDoubt(void);      // "true": the Pi does not tell how the runnin
 bool vibrationIsBusy(void);       // a test is running, nothing else may start
 const VIBRATION_RESULT * vibrationEnd(void);
 
-// in VibrationMenu.c
-void vibrationAsk(void);          // open the page, if nothing prints
-void menuVibration(void);
+// in UI/PageVibration.c
 void vibrationLoop(void);         // called in loopBackEnd()
 
 #ifdef __cplusplus

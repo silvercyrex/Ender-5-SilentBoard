@@ -14,6 +14,12 @@ static void setState(TURN_OFF_STATE newState, uint32_t now)
   stateTime = now;
 }
 
+static void askPi(uint32_t now)
+{
+  setState(TURN_OFF_ASKING, now);
+  wifiLinkPowerOff();
+}
+
 static void startCooling(uint32_t now)
 {
   knownTime = offTime = now;
@@ -32,7 +38,7 @@ TURN_OFF_STATE turnOffStart(const TURN_OFF_INPUT * in, void (* heatersOff)(void)
   }
 
   // with the heaters on, this may be a print from the Pi that started before the screen did
-  if (in->tempKnown && in->heating)
+  if (in->fault || (in->tempKnown && in->heating))
     setState(TURN_OFF_CHECKING, in->now);
   else
     startCooling(in->now);
@@ -48,6 +54,13 @@ TURN_OFF_STATE turnOffStep(const TURN_OFF_INPUT * in)
   if (in->printing && state != TURN_OFF_WAITING)
   {
     state = TURN_OFF_REFUSED;
+    return state;
+  }
+
+  // after a fault nobody knows whether the heat is under control. Without power it is, so nothing is waited for but the Pi
+  if (in->fault && state < TURN_OFF_ASKING)
+  {
+    askPi(in->now);
     return state;
   }
 
@@ -83,8 +96,7 @@ TURN_OFF_STATE turnOffStep(const TURN_OFF_INPUT * in)
       }
       else if (in->tempKnown && in->nozzle < TURN_OFF_TEMP && !in->heating)
       {
-        setState(TURN_OFF_ASKING, in->now);
-        wifiLinkPowerOff();
+        askPi(in->now);
       }
       break;
 
@@ -95,8 +107,7 @@ TURN_OFF_STATE turnOffStep(const TURN_OFF_INPUT * in)
       }
       else if (in->now - stateTime >= TURN_OFF_BLIND_MS)
       {
-        setState(TURN_OFF_ASKING, in->now);
-        wifiLinkPowerOff();
+        askPi(in->now);
       }
       break;
 

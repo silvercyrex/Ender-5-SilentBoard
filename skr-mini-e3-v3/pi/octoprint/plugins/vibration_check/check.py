@@ -297,6 +297,7 @@ class Files:
         self.baseline = os.path.join(folder, "baseline.json")
         self.new = self.baseline + ".new"
         self._values = os.path.join(folder, "values.json")
+        self._curves = None, {"X": "", "Y": ""}     # (time of the file, what it says)
 
     def values(self):
         result = {"saved": {}, "live": {}}
@@ -318,6 +319,26 @@ class Files:
             file.flush()
             os.fsync(file.fileno())
         os.replace(self._values + ".new", self._values)
+
+    def curves(self):
+        """{"X": 80 hex digits, or "" if there is none}. The screen draws them. Only read again if the file is a new one."""
+        try:
+            now = os.stat(self.baseline).st_mtime_ns
+        except OSError:
+            now = None
+        if now != self._curves[0]:
+            curves = {}
+            try:
+                with open(self.baseline, encoding="utf-8") as file:
+                    axes = json.load(file)["axes"]
+            except (OSError, ValueError, TypeError, KeyError):
+                axes = None
+            for axis in "XY":
+                data = axes.get(axis) if isinstance(axes, dict) else None
+                curve = data.get("curve") if isinstance(data, dict) else None
+                curves[axis] = curve if isinstance(curve, str) and re.fullmatch("[0-9A-F]{80}", curve) else ""
+            self._curves = now, curves
+        return self._curves[1] if now else {"X": "", "Y": ""}
 
     def drop_new(self):
         try:
@@ -869,9 +890,10 @@ class Checker:
                 problem = "NOPRINTER", "OctoPrint is not connected to the printer."
             if problem:
                 status.update(state="NONE", code=problem[0], text=problem[1])
-        saved = self.files.values()["saved"]
+        saved, curves = self.files.values()["saved"], self.files.curves()
         for name, axis in (("x", "X"), ("y", "Y")):
             status[name] = saved[axis][0] if axis in saved else None
+            status["curve_" + name] = curves[axis]
         return status
 
     def listener_command(self, mode, axis, steps, strength=None):

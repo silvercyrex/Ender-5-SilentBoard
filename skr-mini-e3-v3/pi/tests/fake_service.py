@@ -6,6 +6,7 @@
 Networks: Home and Bad router (password: password1), Cafe (open),
 Office (not supported). Bad router gives no address. No real Wi-Fi is touched.
 A vibration calibration (SHAPE) takes 24 seconds and always ends well.
+OctoPrint has six invented files. A print that was started ends after two minutes.
 """
 
 import argparse
@@ -18,7 +19,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from fakes import FakeBackend, FakeOctoPrint, pw  # noqa: E402
+from fake_octoprint import FakeOctoPrintServer, example_files  # noqa: E402
+from fakes import FakeBackend, pw  # noqa: E402
 
 WORLD = {
     b"Home": {"password": "password1", "signal": 82},
@@ -48,16 +50,38 @@ class SocketPort:
         return self.connection.recv(256)
 
 
-def make_service(port):
+class Octo(FakeOctoPrintServer):
+    """With a print that goes on by itself."""
+
+    LENGTH = 120.0          # s
+    begun = None
+
+    def answer(self, method, url, body, etag):
+        if self.job and self.begun is None and self.busy():
+            self.begun = time.monotonic()
+        if self.begun is not None:
+            passed = time.monotonic() - self.begun
+            self.completion, self.left = 100 * passed / self.LENGTH, self.LENGTH - passed
+            self.state = "Starting" if passed < 1 else "Printing"
+            if passed >= self.LENGTH or not self.job:
+                self.begun, self.state, self.completion, self.left = None, "Operational", 100, 0
+        return super().answer(method, url, body, etag)
+
+
+def make_service(port, octo):
     clock = RealClock()
-    octoprint = FakeOctoPrint(clock=clock)
+    octoprint = octo.client()
     guard = pw.PrintGuard(octoprint)
     return pw.Service(port, pw.JoinLogic(FakeBackend(clock, WORLD)), guard, octoprint,
                       lambda: print("the Pi would shut down now"), lambda: "ender5.local"), guard
 
 
 def serve(port, stop):
-    service, guard = make_service(port)
+    octo = Octo()
+    example_files(octo)
+    service, guard = make_service(port, octo)
+    for work in service.files.loops():
+        threading.Thread(target=work, args=(stop,), daemon=True).start()
     threading.Thread(target=service.run_worker, args=(stop,), daemon=True).start()
     threading.Thread(target=guard.run, args=(stop,), daemon=True).start()
     threading.Thread(target=service.calibration.run, args=(stop,), daemon=True).start()
@@ -69,6 +93,8 @@ def serve(port, stop):
     stop.set()
     service.stop_worker()
     service.calibration.wake()
+    service.files.wake()
+    octo.close()
 
 
 def main():
